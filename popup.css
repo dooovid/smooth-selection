@@ -1,9 +1,5 @@
-/* Smooth Caret's popup (extension/popup.css in this repo) laid out the same
-   way, but made of highlights instead of brushed metal: the tab pill, the
-   slider fills, the chosen easing and the title are selection highlights in
-   your color and rounding, and they move with your glide and easing. The
-   accent is your color too. popup.js keeps the --hl and --glide variables
-   up to date. */
+/* The look of Smooth Caret's popup (extension/popup.css in this repo), cut
+   down to what this one has. */
 .ui {
   interpolate-size: allow-keywords;
   color-scheme: dark;
@@ -12,20 +8,12 @@
   --text: #ececec;
   --muted: #9a9a9a;
   --line: #303030;
-  --edge: #3a3a3a;
+  --edge: #3d3d3d;
+  --accent: #c695ff;
+  --on: #05df72;
   --ease: cubic-bezier(.16, 1, .3, 1);
-  /* The highlight as drawn here, the same color at full opacity, and text
-     that reads on each. */
-  --hl: rgb(179 215 255);
-  --hl-solid: rgb(179 215 255);
-  --hl-text: #141414;
-  --hl-solid-text: #141414;
-  --hl-radius: 4px;
-  /* Your Glide and Easing as a transition. */
-  --glide: 150ms;
-  --glide-ease: ease-out;
-  --accent: var(--hl-solid);
-  --on: var(--hl-solid);
+  --track: linear-gradient(180deg, #737373 0%, #3D3D3D 100%);
+  --metal: linear-gradient(180deg, #FFF 0%, #A8A8A8 87.5%);
 }
 
 * {
@@ -64,34 +52,35 @@ p, h1 { margin: 0; }
 header { display: flex; align-items: center; gap: 9px; margin-bottom: 12px; }
 header img { width: 22px; height: 22px; }
 header h1 { flex: 1; font-size: 16px; font-weight: 650; letter-spacing: -.01em; }
-/* The name is shown selected. */
+/* The name is shown selected, in your highlight's color and rounding
+   (popup.js sets these). */
 .hl {
   margin: 0 -1px;
   padding: 0 3px;
-  border-radius: var(--hl-radius);
-  background: var(--hl);
-  color: var(--hl-text);
+  border-radius: var(--hl-radius, 4px);
+  background: var(--hl, rgb(128 188 254 / .6));
+  color: var(--hl-text, #fff);
 }
 
-/* A page of text where the field is in Smooth Caret's popup, since that's
-   where a highlight usually lives. content.js runs on this page too, so it
-   shows the highlight as it is on every site, and it selects its first
-   sentence when the popup opens (popup.js). */
+/* Selectable text where the field is in Smooth Caret's popup. content.js runs
+   on this page too, so it shows the highlight as it is on every site. */
 #try {
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: #f5f2ea;
-  color: #26231e;
-  font: 14px/1.55 ui-serif, "New York", Charter, Georgia, serif;
-  box-shadow: 0 1px 2px rgb(0 0 0 / .35), inset 0 0 0 1px rgb(0 0 0 / .06);
+  padding: 8px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--field);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
   user-select: text;
   cursor: text;
+  transition: border-color .25s;
 }
+#try:hover { border-color: #5a5a5a; }
 
 /* ---------- tabs ---------- */
 
-/* The pill is a highlight that glides to the tab you pick, with your glide
-   and easing (a spring overshoots). */
+/* The bar and pill reuse the slider's track and fill, and the pill glides. */
 .tabs {
   position: relative;
   display: grid;
@@ -100,8 +89,7 @@ header h1 { flex: 1; font-size: 16px; font-weight: 650; letter-spacing: -.01em; 
   margin: 12px 0 14px;
   padding: 2px;
   border-radius: 8px;
-  background: var(--field);
-  box-shadow: inset 0 0 0 1px var(--edge);
+  background: var(--track);
 }
 .tab_pill {
   position: absolute;
@@ -109,9 +97,10 @@ header h1 { flex: 1; font-size: 16px; font-weight: 650; letter-spacing: -.01em; 
   bottom: 2px;
   left: 2px;
   width: calc(50% - 2px);
-  border-radius: var(--hl-radius);
-  background: var(--hl);
-  transition: translate var(--glide) var(--glide-ease);
+  border-radius: 6px;
+  background: var(--metal);
+  box-shadow: 0 4px 4px rgba(0, 0, 0, .25);
+  transition: translate .45s var(--ease);
 }
 .ui[data-tab="color"] .tab_pill { translate: 100% 0; }
 .tab {
@@ -119,14 +108,13 @@ header h1 { flex: 1; font-size: 16px; font-weight: 650; letter-spacing: -.01em; 
   border: 0;
   border-radius: 6px;
   background: none;
-  color: var(--muted);
+  color: #f2f2f2;
   font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
-  transition: color .2s;
+  transition: color .3s;
 }
-.tab:hover { color: var(--text); }
-.tab[aria-selected="true"] { color: var(--hl-text); }
+.tab[aria-selected="true"] { color: #1b1b1b; }
 
 /* Both panels share one grid cell, so switching tabs never resizes the popup.
    The hidden one stays laid out (the color canvases need their size). The old
@@ -168,14 +156,11 @@ header h1 { flex: 1; font-size: 16px; font-weight: 650; letter-spacing: -.01em; 
   transition: background .2s, border-color .2s, box-shadow .2s;
 }
 .value:hover, #color_input:hover, .icon_button:hover { background: rgb(255 255 255 / .1); border-color: rgb(255 255 255 / .14); }
-.value.scrubbing {
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
-}
+.value.scrubbing { background: rgb(198 149 255 / .16); border-color: rgb(198 149 255 / .45); }
 .value:focus-within, #color_input:focus, .icon_button.picking {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  background: rgb(198 149 255 / .12);
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent);
+  box-shadow: 0 0 0 3px rgb(198 149 255 / .15);
 }
 .value {
   display: flex;
@@ -232,21 +217,20 @@ footer .label { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; 
   height: 16px;
   padding: 2px;
   border-radius: 6px;
-  background: var(--field);
-  box-shadow: inset 0 0 0 1px var(--edge);
+  background: var(--track);
 }
 .slider_outer:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
-/* The fill is a highlight growing from the left, like a selection from its
-   anchor, and it catches up with your glide and easing. */
+/* The fill trails the value on a long ease, the signature "catch up" feel. */
 .slider_inner {
   position: absolute;
   left: 2px;
   top: 2px;
   width: 1%;
   height: 12px;
-  border-radius: var(--hl-radius);
-  background: var(--hl);
-  transition: width var(--glide) var(--glide-ease);
+  border-radius: 4px;
+  background: var(--metal);
+  box-shadow: 0 3px 4px rgba(0, 0, 0, .25);
+  transition: width 1s cubic-bezier(.01, .99, .17, 1);
   pointer-events: none;
 }
 /* Mid-drag on a continuous slider, script eases the fill instead
@@ -332,12 +316,7 @@ footer .label { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; 
   transition: .3s;
 }
 .drop_down_menu > div:hover, .drop_down_menu > div.active { background-color: #333; box-shadow: -1.3px 0 #333, 1.3px 0 #333; }
-.drop_down_menu > div[aria-selected="true"] {
-  border-radius: var(--hl-radius);
-  background: var(--hl);
-  box-shadow: none;
-  color: var(--hl-text);
-}
+.drop_down_menu > div[aria-selected="true"] { color: var(--accent); }
 
 /* ---------- color ---------- */
 

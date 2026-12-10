@@ -10,11 +10,8 @@ them in reading order, one that shrinks clears them the same way.
 - A new selection elsewhere: the old one shrinks toward it while the new one
   grows from where it was started. Text in neither never lights up.
 
-The popup is laid out like Smooth Caret's, but it's made of highlights
-rather than brushed metal: the tab pill, slider fills, chosen easing and the
-name in the header are selection highlights in your color and rounding, they
-move with your glide and easing, and the accents follow your color (rainbow
-included). It has:
+The popup looks and works like Smooth Caret's, with "Selection" in its name
+shown highlighted in your color and rounding:
 
 - Motion: Glide (how long the ends take to arrive, 0 jumps), Easing (Ease
   Out, Ease In & Out, Spring, Linear; the same curves as Smooth Caret's
@@ -26,10 +23,9 @@ included). It has:
   two match.
 - An on/off switch and a per-site switch.
 
-Each change shows at once on the try-it text at the top, a paper card where
-the first sentence selects itself when the popup opens: a motion change
-plays its highlight again, and with nothing selected it selects that
-sentence to show the change on.
+Each change shows at once on the try-it text at the top: a motion change
+plays its highlight again, and with nothing selected there it selects the
+first sentence to show the change on.
 
 ## Load it
 
