@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Smooth Selection",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Text selection that glides: the highlight eases from line to line instead of jumping.",
   "permissions": ["storage", "activeTab"],
   "action": {
