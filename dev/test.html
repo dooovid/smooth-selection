@@ -119,6 +119,11 @@
     <div id="editable" contenteditable="true">This div is contenteditable. Its selection is drawn by the extension; typing over it must not leave stale bars behind.</div>
   </div>
 
+  <div class="case" id="controls">
+    <b>Controls you click without typing</b>
+    <input type="range" id="slider"> <input type="checkbox" id="checkbox"> <button id="button">Button</button>
+  </div>
+
   <div class="case" id="custom">
     <b>Page's own ::selection colors</b>
     <p id="yellow">This page colors its selection yellow. The bars use that color.</p>
@@ -428,6 +433,22 @@
         `${bars.length} bars, ${over.length} over the fields; field highlight ${tint}`];
     }],
 
+    ['clicking a slider, checkbox or button keeps the bars', async () => {
+      await show($('p1'));
+      await select($('plain'), 'glides', 'fills them');
+      await settle();
+      const out = [];
+      for (const id of ['slider', 'checkbox', 'button']) {
+        $(id).focus({ preventScroll: true });
+        dbg().update(false);
+        dbg().settle();
+        const [ok, msg] = matches(sel.getRangeAt(0));
+        out.push([ok && dbg().state().hide, `${id}: ${msg}`]);
+      }
+      document.activeElement.blur();
+      return [out.every((x) => x[0]), out.map((x) => x[1]).join('; ')];
+    }],
+
     ['contenteditable: typing replaces the bars, never leaves stale ones', async () => {
       await select($('editable'), 'contenteditable', 'drawn by');
       await settle();
@@ -501,8 +522,15 @@
         return new DOMRect(r.left + sc.clientLeft, r.top + sc.clientTop, sc.clientWidth, sc.clientHeight);
       };
       const [ok1, m1] = matches(sel.getRangeAt(0), clip());
+      // Scroll events wait for a rendering update, which a hidden window
+      // holds back for a while.
+      const scrolled = new Promise((r) => {
+        sc.addEventListener('scroll', r, { once: true });
+        setTimeout(r, 2000);
+      });
       sc.scrollTop = 45;
-      await wait(30);
+      await scrolled;
+      await wait(10);
       dbg().settle();
       const [ok2, m2] = matches(sel.getRangeAt(0), clip());
       const box = clip();
@@ -577,6 +605,96 @@
       dbg().settle();
       const [ok2, msg2] = matches(sel.getRangeAt(0));
       return [ok && !st.segs.length && ok2, `off: ${msg}; on again: ${msg2}`];
+    }],
+
+    ['glide 0: the highlight lands at once', async () => {
+      await show($('p1'));
+      sel.removeAllRanges();
+      await settle();
+      chrome.storage.local.set({ duration: 0 });
+      await select($('plain'), 'glides', 'fills them');
+      dbg().tick(performance.now());
+      const s = dbg().state().segs.find((x) => !x.dying);
+      const [ok, msg] = matches(sel.getRangeAt(0));
+      chrome.storage.local.set({ duration: 150 });
+      return [ok && s.a === s.ta && s.b === s.tb, `after one frame: ${msg}`];
+    }],
+
+    ['each easing arrives in about the glide time; spring overshoots a little', async () => {
+      await show($('p1'));
+      const out = {};
+      for (const easing of ['ease-out', 'ease-in-out', 'spring', 'linear']) {
+        sel.removeAllRanges();
+        await settle();
+        chrome.storage.local.set({ easing, duration: 150 });
+        const t0 = performance.now();
+        dbg().tick(t0); // no segments: only sets the frame clock
+        await select($('plain'), 'glides', 'fills them');
+        const s0 = dbg().state().segs.find((x) => !x.dying);
+        const from = s0.ta;
+        const span = s0.tb - s0.ta;
+        const p = [];
+        for (let i = 1; i <= 40; i++) {
+          dbg().tick(t0 + 16 * i);
+          const s = dbg().state().segs.find((x) => !x.dying);
+          p.push((s.b - from) / span);
+        }
+        out[easing] = { at16: p[0], at80: p[4], at160: p[9], max: Math.max(...p), end: p[p.length - 1] };
+      }
+      chrome.storage.local.set({ easing: 'ease-out' });
+      const r = (x) => x.toFixed(2);
+      const { 'ease-out': eo, 'ease-in-out': eio, spring: sp, linear: li } = out;
+      const ok = [eo, eio, sp, li].every((x) => x.end === 1 && x.at160 > 0.85)
+        && eo.max === 1 && eio.max === 1 && li.max === 1
+        && eio.at16 < eo.at16 // starts slower
+        && sp.max > 1.01 && sp.max < 1.1
+        && Math.abs(li.at80 - 80 / 150) < 0.02;
+      return [ok, Object.entries(out).map(([k, x]) => `${k}: ${r(x.at16)} at 16ms, ${r(x.at80)} at 80ms, ${r(x.at160)} at 160ms, max ${r(x.max)}`).join('; ')];
+    }],
+
+    ['rounding: the bars take the set corner radius', async () => {
+      await show($('p1'));
+      await select($('plain'), 'glides', 'fills them');
+      await settle();
+      const radii = [];
+      for (const radius of [9, 0, 4]) {
+        chrome.storage.local.set({ radius });
+        radii.push([...new Set(dbg().bars().map((b) => b.radius))].join());
+      }
+      return [radii.join(' ') === '9px 0px 4px', `9 → ${radii[0]}, 0 → ${radii[1]}, 4 → ${radii[2]}`];
+    }],
+
+    ['custom color goes everywhere; Match page brings back the page\'s own', async () => {
+      await show($('custom'));
+      await select($('yellow'), 'colors its', 'color.');
+      await settle();
+      chrome.storage.local.set({ colorMode: 'custom', color: 'rgba(0, 128, 0, 0.5)' });
+      dbg().tick(performance.now());
+      const custom = dbg().bars().map((b) => b.color);
+      chrome.storage.local.set({ color: 'not a color' });
+      dbg().tick(performance.now());
+      const bad = dbg().bars().map((b) => b.color);
+      chrome.storage.local.set({ colorMode: 'auto', color: 'rgba(0, 128, 0, 0.5)' });
+      dbg().tick(performance.now());
+      const auto = dbg().bars().map((b) => b.color);
+      const [ok, msg] = matches(sel.getRangeAt(0));
+      return [ok && custom.length && custom.every((c) => c === 'rgba(0, 128, 0, 0.5)')
+        && bad.every((c) => /255, 224, 102/.test(c)) && auto.every((c) => /255, 224, 102/.test(c)),
+      `custom ${custom[0]}; unreadable color ${bad[0]}; Match page ${auto[0]}; ${msg}`];
+    }],
+
+    ['replay plays the highlight again from where it was started', async () => {
+      await show($('p1'));
+      await select($('plain'), 'glides', 'fills them', true);
+      await settle();
+      dbg().replay();
+      const s = dbg().state().segs.find((x) => !x.dying);
+      const before = s.a === s.anchor && s.b === s.anchor && s.anchor === s.tb;
+      dbg().tick(performance.now() + 30);
+      const mid = dbg().state().segs.find((x) => !x.dying);
+      dbg().settle();
+      const [ok, msg] = matches(sel.getRangeAt(0));
+      return [before && mid.a < mid.b && mid.a > mid.ta && ok, `starts at ${s.a}–${s.b} (anchor ${s.anchor}), mid-glide ${mid.a.toFixed(1)}–${mid.b.toFixed(1)}; after: ${msg}`];
     }],
 
     ['Select All on a 1500-paragraph article: screen covered on the first frame, frames stay short', async () => {

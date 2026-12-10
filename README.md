@@ -10,7 +10,19 @@ them in reading order, one that shrinks clears them the same way.
 - A new selection elsewhere: the old one shrinks toward it while the new one
   grows from where it was started. Text in neither never lights up.
 
-The popup has the on/off switch and a per-site switch, like Smooth Caret's.
+The popup looks and works like Smooth Caret's:
+
+- Motion: Glide (how long the ends take to arrive, 0 jumps), Easing (Ease
+  Out, Ease In & Out, Spring, Linear; the same curves as Smooth Caret's
+  caret) and Rounding (the bars' corners).
+- Color: Match page (each site's own selection color, else Chrome's) or a
+  color of your own from the picker, opacity included. A see-through color
+  reads well on light and dark pages alike.
+- An on/off switch and a per-site switch.
+
+Each change shows at once on the try-it text at the top: a motion change
+plays its highlight again, and with nothing selected there it selects the
+first sentence to show the change on.
 
 ## Load it
 
@@ -24,13 +36,13 @@ to its own repo as is.
 All of it is in `content.js`.
 
 - The two ends of a selection are character positions in a small index of
-  the text nodes around it. They ease toward their targets (about 95% of the
-  way in 140ms).
+  the text nodes around it. They ease toward their targets with the chosen
+  easing, arriving in about the Glide time.
 - Every frame the text between them is measured with `Range.getClientRects()`,
   merged into one bar per line, and drawn in an overlay layer at the text's
   stacking level. The bars multiply on light text backgrounds and screen on
-  dark ones, so text stays readable either way. The page's own `::selection`
-  background is used as the color when it sets one.
+  dark ones, so text stays readable either way. Under Match page, the page's
+  own `::selection` background is used as the color when it sets one.
 - Chrome's highlight is hidden with a `::selection` rule only while the
   selection is one this script draws. Chrome keeps drawing in text fields,
   shadow DOM, CodeMirror/Monaco/Ace, Google Docs, and on pages that recolor
@@ -49,8 +61,8 @@ All of it is in `content.js`.
 From the repo root, `python3 -m http.server 8793`, then:
 
 - `http://localhost:8793/smooth-selection/dev/test.html`: cases for every
-  behavior above and a "Run checks" button (23 scripted checks comparing the
-  bars with Chrome's own rects). `?run` runs them on load. `?timer` runs
+  behavior above and a "Run checks" button (29 scripted checks, most
+  comparing the bars with Chrome's own rects). `?run` runs them on load. `?timer` runs
   frames on a timer, for a hidden tab or browser pane where
   `requestAnimationFrame` barely runs.
 - `http://localhost:8793/smooth-selection/dev/popup.html`: the popup outside
@@ -61,8 +73,8 @@ From the repo root, `python3 -m http.server 8793`, then:
 ## Known gaps
 
 - It doesn't look at `prefers-reduced-motion`; neither does Smooth Caret.
-- In a window that isn't focused, Chrome greys its highlight. This one stays
-  blue.
+- In a window that isn't focused, Chrome greys its highlight. This one keeps
+  its color.
 - In a panel that scrolls on its own, the highlight can trail the text by one
   frame while the panel scrolls.
 - A page that hides selections with its own `::selection` rule (other than the
@@ -80,6 +92,9 @@ From the repo root, `python3 -m http.server 8793`, then:
 
 `content.js` is one IIFE with its own guard, test flag and debug hooks
 (`__SMOOTHSELECTION_TEST__`, `__smoothSelectionDebug`), so it can be added to
-Smooth Caret's manifest as a second content script. Its settings use the same
-keys as Smooth Caret's (`enabled`, `disabledSites`), so rename them there,
-for example to `selectionEnabled`.
+Smooth Caret's manifest as a second content script. Most of its settings use
+the same keys as Smooth Caret's (`enabled`, `disabledSites`, `duration`,
+`easing`, `colorMode`, `color`), so rename them there, for example to
+`selectionEnabled`. The popup's controls are a copy of Smooth Caret's
+`extension/ui.js`, cut down; there they'd be a third tab or a section of the
+existing ones.

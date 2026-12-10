@@ -20,14 +20,15 @@
   const DEFAULTS = {
     enabled: true,
     disabledSites: [],
+    duration: 150, // ms the ends take to arrive; 0 jumps
+    easing: 'ease-out', // see glide()
+    radius: 4, // px, the bars' corners
+    colorMode: 'auto', // 'auto' uses the page's own selection color, else Chrome's
+    color: 'rgba(124, 92, 255, 0.4)', // any CSS color; see-through suits light and dark pages alike
   };
   const TEST = !!globalThis.__SMOOTHSELECTION_TEST__;
   // The extension's chrome.*, or a stand-in when this runs as a page script.
   const ext = typeof chrome !== 'undefined' ? chrome : undefined;
-  // How fast each end closes the gap to where it's headed, per second. After
-  // t seconds it has covered 1 - e^(-22t) of the way: about 95% in 140ms,
-  // close to Smooth Caret's default glide.
-  const RATE = 22;
   // Milliseconds per frame spent measuring text that isn't measured yet. A
   // selection of a whole long page is measured over a few frames, starting
   // from what's on screen.
@@ -60,12 +61,21 @@
     'pointer-events:none', 'contain:layout style', 'visibility:visible', 'opacity:1',
     'transform:none', 'filter:none', 'clip-path:none', 'background:transparent',
   ].map((d) => d + '!important').join(';');
-  // A layer in the top layer is a popover, which has a ::backdrop; a page's
-  // plain `::backdrop { … }` rule would otherwise paint over everything.
-  const SHADOW_CSS = `
-    :host::backdrop { display: none !important; }
-    .bar { position: absolute; left: 0; top: 0; border-radius: 4px; }
-  `;
+  // Shared by every layer's shadow root, and rewritten when the rounding
+  // setting changes. A layer in the top layer is a popover, which has a
+  // ::backdrop; a page's plain `::backdrop { … }` rule would otherwise paint
+  // over everything.
+  const barSheet = new CSSStyleSheet();
+  let radiusShown = null;
+  function setRadius(r) {
+    if (r === radiusShown) return;
+    radiusShown = r;
+    barSheet.replaceSync(`
+      :host::backdrop { display: none !important; }
+      .bar { position: absolute; left: 0; top: 0; border-radius: ${r}px; }
+    `);
+  }
+  setRadius(DEFAULTS.radius);
 
   // Text the selection can't be in, or that's never drawn where it sits.
   const SKIP_TEXT = new Set([
@@ -76,6 +86,7 @@
   // as one character.
   const OBJECTS = new Set(['img', 'video', 'canvas', 'iframe', 'embed', 'object']);
   const CONTROLS = new Set(['input', 'textarea', 'select']);
+  const NOT_TEXT = /^(button|checkbox|color|file|hidden|image|radio|range|reset|submit)$/;
   const TEXT = 0;
   const OBJECT = 1;
   const HOST = 2; // a shadow host whose shadow tree has text of its own
@@ -601,9 +612,11 @@
     }
   }
 
+  // Focus is in a field you type in. Sliders, checkboxes and buttons don't
+  // count: clicking one leaves the page's selection where it was.
   function textControl() {
     const el = deepActive();
-    return !!el && (el.localName === 'input' || el.localName === 'textarea');
+    return !!el && (el.localName === 'textarea' || (el.localName === 'input' && !NOT_TEXT.test(el.type)));
   }
 
   // Whether a selection around this element is Chrome's to draw.
@@ -671,9 +684,7 @@
       host.style.cssText = `${HOST_CSS};z-index:${top ? 0 : level}!important;mix-blend-mode:${dark ? 'screen' : 'multiply'}!important`;
       if (top) host.setAttribute('popover', 'manual');
       const shadow = host.attachShadow({ mode: 'closed' });
-      const sheet = new CSSStyleSheet();
-      sheet.replaceSync(SHADOW_CSS);
-      shadow.adoptedStyleSheets = [sheet];
+      shadow.adoptedStyleSheets = [barSheet];
       layer = { key, host, shadow, top, bars: [], used: 0, shown: false };
       layers.set(key, layer);
     }
@@ -850,6 +861,7 @@
       const ka = index.entryAt(ia, 1);
       const kb = index.entryAt(ib, -1);
       const mid = center != null ? center : seg.anchor;
+      const color = colorOf(seg);
       const k0 = Math.min(Math.max(index.entryAt(mid, 1), ka), kb);
 
       const visit = (k, force) => {
@@ -886,7 +898,7 @@
           if (k === ka && seg.a - ia > 0.01) trimStart(k, ia, seg.a - ia, r, ch);
           if (k === kb && ib - seg.b > 0.01) trimEnd(k, ib, ib - seg.b, r, ch);
         }
-        const key = `${inf.top ? 't' : inf.level}|${inf.dark}|${seg.color}`;
+        const key = `${inf.top ? 't' : inf.level}|${inf.dark}|${color}`;
         let g = groups.get(key);
         for (let i = 0; i < r.length; i += 4) {
           let l = r[i];
@@ -902,7 +914,7 @@
             if (rr - l < 0.5 || b - t < 0.5) continue;
           }
           if (!g) {
-            g = { level: inf.level, top: inf.top, dark: inf.dark, color: seg.color, rects: [] };
+            g = { level: inf.level, top: inf.top, dark: inf.dark, color, rects: [] };
             groups.set(key, g);
           }
           g.rects.push(l, t, rr, b);
@@ -1072,18 +1084,11 @@
       }
       const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
       last = now;
-      const k = 1 - Math.exp(-RATE * dt);
+      const dur = settings.duration / 1000;
       let moving = false;
       for (const s of segs) {
-        for (const [p, t] of [['a', 'ta'], ['b', 'tb']]) {
-          const d = s[t] - s[p];
-          if (Math.abs(d) < 0.01) {
-            s[p] = s[t];
-          } else {
-            s[p] += d * k;
-            moving = true;
-          }
-        }
+        if (glide(s, 'a', dur, dt)) moving = true;
+        if (glide(s, 'b', dur, dt)) moving = true;
       }
       segs = segs.filter((s) => !(s.dying && s.b - s.a < 0.01));
       const incomplete = draw();
@@ -1094,6 +1099,78 @@
       clearAll();
       if (TEST) throw err;
     }
+  }
+
+  // Moves end p ('a' or 'b') of a segment toward its target over dt seconds.
+  // Every easing arrives in about `duration` and retargets mid-flight without
+  // a kink, the same curves as Smooth Caret's caret:
+  // - ease-out: exponential approach; starts fast, settles gently.
+  // - ease-in-out: critically damped spring; keeps its velocity across
+  //   retargets, so it speeds up and slows down smoothly.
+  // - spring: underdamped spring that overshoots a little.
+  // - linear: constant speed, set from the gap when the target moves.
+  // The springs use their exact solutions, so they're stable at any frame
+  // rate. Returns whether the end is still moving.
+  function glide(s, p, dur, dt) {
+    const t = s[`t${p}`];
+    const vk = `v${p}`;
+    const x0 = s[p] - t;
+    const v0 = s[vk] || 0;
+    if (!x0 && !v0) return false;
+    if (!(dur > 0)) {
+      s[p] = t;
+      s[vk] = 0;
+      return false;
+    }
+    const w = 4.74 / dur; // a critically damped spring is ~95% there at t = 4.74/w
+    let x1;
+    let v1 = 0;
+    const mode = settings.easing;
+    if (mode === 'linear') {
+      const speed = s[`l${p}`] || Math.abs(x0) / dur;
+      x1 = x0 - Math.sign(x0) * Math.min(Math.abs(x0), speed * dt);
+    } else if (mode === 'ease-in-out') {
+      const e = Math.exp(-w * dt);
+      x1 = (x0 + (v0 + w * x0) * dt) * e;
+      v1 = (v0 - w * (v0 + w * x0) * dt) * e;
+    } else if (mode === 'spring') {
+      const z = 0.7; // ~5% overshoot
+      const wd = w * Math.sqrt(1 - z * z);
+      const e = Math.exp(-z * w * dt);
+      const b = (v0 + z * w * x0) / wd;
+      const c = Math.cos(wd * dt);
+      const sn = Math.sin(wd * dt);
+      x1 = e * (x0 * c + b * sn);
+      v1 = e * (v0 * c - (x0 * wd + z * w * b) * sn);
+    } else {
+      x1 = x0 * Math.exp((-3 / dur) * dt); // ~95% there at `duration`
+    }
+    if (Math.abs(x1) < 0.01 && Math.abs(v1) < 0.5) {
+      x1 = 0;
+      v1 = 0;
+    }
+    s[p] = t + x1;
+    s[vk] = v1;
+    return x1 !== 0 || v1 !== 0;
+  }
+
+  // Points a segment's ends at new targets. Linear easing covers what's left
+  // of the gap in `duration` from when the target moves, so its speed is set
+  // here (and on a replay, `restart`).
+  function aim(s, ta, tb, restart) {
+    const dur = settings.duration / 1000;
+    if (restart || ta !== s.ta) s.la = dur > 0 ? Math.abs(ta - s.a) / dur : 0;
+    if (restart || tb !== s.tb) s.lb = dur > 0 ? Math.abs(tb - s.b) / dur : 0;
+    s.ta = ta;
+    s.tb = tb;
+  }
+
+  // What a segment is drawn in: the custom color, or the page's own selection
+  // color for where it started, or Chrome's. A color Chrome can't read falls
+  // back to Chrome's, so the selection never goes invisible.
+  function colorOf(seg) {
+    if (settings.colorMode === 'custom' && typeof settings.color === 'string' && CSS.supports('color', settings.color)) return settings.color;
+    return seg.own || 'Highlight';
   }
 
   // Layout can change with no event to go by (a hover style, a transition, an
@@ -1216,22 +1293,32 @@
     let seg = segs.find((s) => !s.dying && s.a <= to && s.b >= from)
       || segs.find((s) => s.b > s.a && s.a <= to && s.b >= from);
     if (!seg) {
-      seg = { a: anchor, b: anchor };
+      seg = { a: anchor, b: anchor, va: 0, vb: 0 };
       segs.push(seg);
     }
-    Object.assign(seg, { ta: from, tb: to, anchor, dying: false, color: own || 'Highlight' });
+    Object.assign(seg, { anchor, dying: false, own });
+    aim(seg, from, to);
     if (snap) {
-      seg.a = from;
-      seg.b = to;
+      Object.assign(seg, { a: from, b: to, va: 0, vb: 0 });
     }
     for (const s of segs) {
       if (s === seg || s.dying) continue;
       // Shrink toward the new selection.
       const p = Math.min(Math.max(anchor, s.a), s.b);
-      s.ta = s.tb = p;
+      aim(s, p, p);
       s.dying = true;
     }
     setHide(true);
+    kick();
+  }
+
+  // Plays the live highlight again from where it was started.
+  function replay() {
+    for (const s of segs) {
+      if (s.dying) continue;
+      Object.assign(s, { a: s.anchor, b: s.anchor, va: 0, vb: 0 });
+      aim(s, s.ta, s.tb, true);
+    }
     kick();
   }
 
@@ -1239,7 +1326,7 @@
     for (const s of segs) {
       if (s.dying) continue;
       const p = c != null && c >= s.a && c <= s.b ? c : s.anchor;
-      s.ta = s.tb = p;
+      aim(s, p, p);
       s.dying = true;
     }
     if (segs.length) kick();
@@ -1320,7 +1407,11 @@
   }
 
   function applySettings() {
+    setRadius(Math.min(Math.max(+settings.radius || 0, 0), 50));
     if (!isOn()) clearAll();
+    // A color change shows on the next frame; motion changes apply to the
+    // next move.
+    else if (segs.length) kick();
     else update(true);
   }
 
@@ -1374,13 +1465,17 @@
   loadSettings();
 
   // In the extension's popup, popup.js sends changes straight here so the
-  // try-it text follows the switch without waiting on storage. Only listened
-  // for on extension pages, so web pages can't send it.
-  if (location.protocol === 'chrome-extension:') {
+  // try-it text follows each control without waiting on storage. Only
+  // listened for on extension pages (and dev/popup.html), so web pages can't
+  // send it.
+  if (location.protocol === 'chrome-extension:' || TEST) {
     addEventListener('smoothselection:preview', (e) => {
       Object.assign(settings, e.detail);
       applySettings();
     });
+    // The popup plays the highlight again from where it was started, to show
+    // a new glide or easing.
+    addEventListener('smoothselection:replay', replay);
   }
 
   if (TEST) {
@@ -1394,8 +1489,7 @@
       // Puts every segment where it's headed and draws that.
       settle() {
         for (const s of segs) {
-          s.a = s.ta;
-          s.b = s.tb;
+          Object.assign(s, { a: s.ta, b: s.tb, va: 0, vb: 0 });
         }
         this.tick(last + 16);
       },
@@ -1415,7 +1509,7 @@
           for (const bar of layer.bars) {
             if (bar.style.display === 'none') continue;
             const r = bar.getBoundingClientRect();
-            out.push({ l: r.left, t: r.top, r: r.right, b: r.bottom, blend: layer.host.style.mixBlendMode, z: layer.host.style.zIndex, top: layer.top, color: bar.style.background });
+            out.push({ l: r.left, t: r.top, r: r.right, b: r.bottom, blend: layer.host.style.mixBlendMode, z: layer.host.style.zIndex, top: layer.top, color: bar.style.background, radius: getComputedStyle(bar).borderTopLeftRadius });
           }
         }
         return out;
@@ -1446,6 +1540,7 @@
         }));
       },
       invalidate,
+      replay,
     };
   }
 })();

@@ -5,7 +5,9 @@
 <title>Popup preview</title>
 <script>
   // Renders ../popup.html outside the extension, with chrome.* stubbed by an
-  // in-memory store that fires onChanged like the real one.
+  // in-memory store that fires onChanged like the real one. Test mode has
+  // content.js take popup.js's preview events here too.
+  window.__SMOOTHSELECTION_TEST__ = true;
   const store = {};
   const listeners = [];
   window.chrome = {
