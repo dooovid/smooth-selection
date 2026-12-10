@@ -43,11 +43,12 @@ function piece(el, cls, x, y, w, h, style) {
 }
 
 // A selection from character `from` to `to`, with its highlight `progress`
-// (0..1) of the way there: lines fill in reading order, the moving end trails
-// a short smear, and a dashed outline and an I-beam show where it's headed.
+// (0..1) of the way there: lines fill in reading order, the moving end smears
+// ahead in fading steps, like the logo's lines, and a dashed outline and an
+// I-beam show where it's headed.
 // `color` is a CSS color, or a function of position along the selection
 // (0..1) for rainbow highlights.
-function highlight(el, from, to, { color = 'var(--hl)', radius = 4, progress = 1, smear = 90, target = true, ibeam = true } = {}) {
+function highlight(el, from, to, { color = 'var(--hl)', radius = 4, progress = 1, smear = 200, target = true, ibeam = true } = {}) {
   const paint = (t) => (typeof color === 'function' ? color(t) : color);
   const k = from + (to - from) * progress;
   const whole = Math.floor(k);
@@ -76,20 +77,33 @@ function highlight(el, from, to, { color = 'var(--hl)', radius = 4, progress = 1
     if (edge && l.top > edge.top) break;
     const t0 = before / total;
     const t1 = (before + right - l.left) / total;
-    // Ahead of the moving end, the highlight fades out like motion blur.
+    // Around the moving end the highlight smears ahead of itself: from a bit
+    // before the end it breaks into slices, each fainter than the last, like
+    // the logo's lines.
     const len = onEdge && progress < 1 ? Math.min(smear, l.right - right) : 0;
-    piece(el, 'hl', l.left, l.top - pad, right - l.left, l.height + 2 * pad, {
-      background: typeof color === 'function' ? `linear-gradient(90deg, ${paint(t0)}, ${paint(t1)})` : paint(1),
-      borderRadius: len > 0 ? `${radius}px 0 0 ${radius}px` : `${radius}px`,
-    });
+    const h = l.height + 2 * pad;
+    let background = typeof color === 'function' ? `linear-gradient(90deg, ${paint(t0)}, ${paint(t1)})` : paint(1);
+    let width = right - l.left;
+    if (len > 0) {
+      const c = paint(t1);
+      const from = Math.max(l.left, right - 50);
+      width = right + len - l.left;
+      const px = (x) => `${(x - l.left).toFixed(1)}px`;
+      const mix = (a) => `color-mix(in srgb, ${c} ${Math.round(a * 100)}%, transparent)`;
+      const cuts = [0, 0.3, 0.56, 0.79, 1].map((f) => from + f * (right + len - from));
+      const alphas = [0.72, 0.46, 0.26, 0.12];
+      const gap = 6;
+      const soft = 1; // slightly soft slice edges
+      const stops = [`${typeof color === 'function' ? paint(t0) : c} 0px`, `${c} ${px(from - soft)}`];
+      alphas.forEach((a, i) => {
+        stops.push(`transparent ${px(cuts[i] + soft)}`, `transparent ${px(cuts[i] + gap - soft)}`);
+        stops.push(`${mix(a)} ${px(cuts[i] + gap + soft)}`, `${mix(a)} ${px(cuts[i + 1] - soft)}`);
+      });
+      background = `linear-gradient(90deg, ${stops.join(', ')})`;
+    }
+    piece(el, 'hl', l.left, l.top - pad, width, h, { background, borderRadius: `${radius}px` });
     before += l.right - l.left;
     if (onEdge) {
-      if (len > 0) {
-        piece(el, 'smear', right, l.top - pad, len, l.height + 2 * pad, {
-          background: `linear-gradient(90deg, ${paint(t1)}, transparent)`,
-          borderRadius: `0 ${radius}px ${radius}px 0`,
-        });
-      }
       break;
     }
   }
