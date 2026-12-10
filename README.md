@@ -17,7 +17,9 @@ The popup looks and works like Smooth Caret's:
   caret) and Rounding (the bars' corners).
 - Color: Match page (each site's own selection color, else Chrome's) or a
   color of your own from the picker, opacity included. A see-through color
-  reads well on light and dark pages alike.
+  reads well on light and dark pages alike. Rainbow turns its hue with the
+  clock, at a speed you set, with the same formula as Smooth Caret's, so the
+  two match.
 - An on/off switch and a per-site switch.
 
 Each change shows at once on the try-it text at the top: a motion change
@@ -27,6 +29,12 @@ first sentence to show the change on.
 ## Load it
 
 `chrome://extensions` → Developer mode → Load unpacked → pick this folder.
+
+After changing `content.js` (or pulling a change), press the reload arrow on
+the extension's card, then reload the page. Reloading only the page keeps
+the content script Chrome read when the extension was loaded. The popup is
+read from disk each time it opens, so it can look up to date while pages
+still run the old script.
 
 The folder is self-contained (nothing outside it is used), so it can be moved
 to its own repo as is.
@@ -61,7 +69,7 @@ All of it is in `content.js`.
 From the repo root, `python3 -m http.server 8793`, then:
 
 - `http://localhost:8793/smooth-selection/dev/test.html`: cases for every
-  behavior above and a "Run checks" button (29 scripted checks, most
+  behavior above and a "Run checks" button (30 scripted checks, most
   comparing the bars with Chrome's own rects). `?run` runs them on load. `?timer` runs
   frames on a timer, for a hidden tab or browser pane where
   `requestAnimationFrame` barely runs.

@@ -1,6 +1,6 @@
 // Settings popup. The controls are Smooth Caret's (extension/ui.js in this
-// repo), cut down to what a highlight needs: no rainbow, no blink, and none of
-// the GPU warm-up. content.js runs here too, so the try-it text shows each
+// repo), cut down to what a highlight needs: no blink, and none of the GPU
+// warm-up. content.js runs here too, so the try-it text shows each
 // change at once.
 (() => {
   const DEFAULTS = {
@@ -11,11 +11,18 @@
     radius: 4,
     colorMode: 'auto',
     color: 'rgba(124, 92, 255, 0.4)',
+    rainbow: false,
+    rainbowSpeed: 3,
   };
   const TAB_KEY = 'smoothSelection.tab';
   const $ = (id) => document.getElementById(id);
   const ui = document.querySelector('.ui');
   const clamp = (n, min, max) => Math.min(Math.max(n, min), max);
+  const mod1 = (n) => ((n % 1) + 1) % 1;
+  // How far round the hue wheel the rainbow is right now, 0..1. It runs off the
+  // wall clock, so the popup and every tab show the same color at the same
+  // moment. content.js has the same formula. Speed 1 is a 10s lap, 10 is 1s.
+  const rainbowPhase = (speed, now = Date.now()) => mod1((now / 1000) * (speed / 10));
   let settings = { ...DEFAULTS };
   let site = null; // null hides the per-site switch
 
@@ -74,7 +81,7 @@
   class Slider {
     constructor(block, onInput) {
       this.range = block.querySelector('input[type="range"]');
-      this.num = block.querySelector('input[type="number"]');
+      this.num = block.querySelector('input[type="number"]'); // optional
       this.inner = block.querySelector('.slider_inner');
       this.onInput = onInput;
       const { min, max, step } = this.range;
@@ -85,6 +92,9 @@
       this.raf = 0;
       this.range.addEventListener('input', () => this.set(+this.range.value, true));
       this.trackDrags();
+      // A drag on the track or arrow keys.
+      this.range.addEventListener('change', () => this.onCommit?.());
+      if (!this.num) return;
       this.num.addEventListener('input', () => {
         if (this.num.value === '') return;
         this.set(clamp(Math.round(+this.num.value), +this.range.min, +this.range.max), true);
@@ -192,14 +202,13 @@
         chip.addEventListener('pointerup', end, { signal: done.signal });
         chip.addEventListener('pointercancel', end, { signal: done.signal });
       });
-      // A drag on the track, arrow keys, or a typed value.
-      this.range.addEventListener('change', () => this.onCommit?.());
+      // A typed value.
       num.addEventListener('change', () => this.onCommit?.());
     }
 
     set(value, emit) {
       this.range.value = value;
-      if (document.activeElement !== this.num) this.num.value = value;
+      if (this.num && document.activeElement !== this.num) this.num.value = value;
       this.p = (value - this.range.min) / (this.range.max - this.range.min);
       // Mid-drag, follow() draws the fill.
       if (!this.dragging) this.paint(this.p);
@@ -352,6 +361,9 @@
   // Saturation/brightness field plus hue and opacity sliders. Handles chase
   // the pointer instead of jumping to it, and the color is read from where
   // the handles are, so the color glides along with them.
+  //
+  // In rainbow mode the hue handle runs round on its own. `to.h` then holds the
+  // base hue that gets saved, and the hue on screen is that plus rainbowPhase().
   class ColorPicker {
     constructor(onColor) {
       this.field = setupCanvas($('color_field'));
@@ -365,6 +377,8 @@
       this.raf = 0;
       this.last = 0;
       this.lastCss = '';
+      this.rainbow = false;
+      this.speed = DEFAULTS.rainbowSpeed;
       this.checker = this.makeChecker();
 
       this.drag(this.field, (x, y) => {
@@ -372,7 +386,9 @@
         this.to.v = 1 - y;
       });
       this.drag(this.hue, (x) => {
-        this.to.h = x;
+        // Mid-rainbow, grabbing the hue sets where the cycle is, and it carries
+        // on from wherever you let go.
+        this.to.h = this.rainbow ? mod1(x - rainbowPhase(this.speed)) : x;
       });
       this.drag(this.alpha, (x) => {
         this.to.a = x;
@@ -439,7 +455,8 @@
         if (!hit) return;
         e.preventDefault();
         const [key, dir] = hit;
-        this.to[key] = clamp(this.to[key] + dir * (e.shiftKey ? 0.1 : 0.01), 0, 1);
+        const next = this.to[key] + dir * (e.shiftKey ? 0.1 : 0.01);
+        this.to[key] = key === 'h' && this.rainbow ? mod1(next) : clamp(next, 0, 1);
         this.touch();
       });
     }
@@ -448,6 +465,46 @@
     touch() {
       this.live = true;
       this.kick();
+    }
+
+    // The saved settings, applied with no animation when the popup opens.
+    load(css, rainbow, speed) {
+      this.rainbow = rainbow;
+      this.speed = speed;
+      this.setColor(css, true);
+      if (rainbow) this.kick();
+    }
+
+    // Start or stop cycling, and return the base color to save with the flag.
+    // Starting moves the base hue back by the current offset and stopping keeps
+    // the hue on screen, so the color never jumps either way.
+    setRainbow(on) {
+      if (on !== this.rainbow) {
+        this.to.h = on ? mod1(this.at.h - rainbowPhase(this.speed)) : mod1(this.to.h + rainbowPhase(this.speed));
+        this.rainbow = on;
+        // A grey or near-black rainbow wouldn't show; slide to full color.
+        if (on && (this.to.s < 0.25 || this.to.v < 0.35)) {
+          this.to.s = 1;
+          this.to.v = 1;
+          this.live = true;
+        }
+        this.kick();
+      }
+      this.lastCss = this.css(this.to.h);
+      return this.lastCss;
+    }
+
+    // Change the lap time without the color on screen jumping. Returns the new
+    // base color to save.
+    setSpeed(speed) {
+      if (this.rainbow) {
+        const now = Date.now();
+        const hue = mod1(this.to.h + rainbowPhase(this.speed, now));
+        this.to.h = mod1(hue - rainbowPhase(speed, now));
+      }
+      this.speed = speed;
+      this.lastCss = this.css(this.to.h);
+      return this.lastCss;
     }
 
     // Glide the handles to a color that's been saved already, without writing
@@ -463,6 +520,8 @@
       let [h, s, v] = rgbToHsv(r, g, b);
       // Greys have no hue; keep the hue slider where it was.
       if (!s) h = this.to.h;
+      // A typed color mid-rainbow should show as typed, right now.
+      else if (this.rainbow && !instant) h = mod1(h - rainbowPhase(this.speed));
       Object.assign(this.to, { h, s, v, a });
       if (instant) {
         Object.assign(this.at, this.to);
@@ -486,7 +545,8 @@
       this.last = now;
       const k = 1 - Math.exp(-CHASE * dt);
       let moving = false;
-      for (const key of ['h', 's', 'v', 'a']) {
+      if (this.rainbow) this.at.h = mod1(this.to.h + rainbowPhase(this.speed));
+      for (const key of this.rainbow ? ['s', 'v', 'a'] : ['h', 's', 'v', 'a']) {
         const d = this.to[key] - this.at[key];
         if (Math.abs(d) > 0.0005) {
           this.at[key] += d * k;
@@ -497,15 +557,16 @@
       }
       this.draw();
       this.emit();
-      if (moving) this.raf = requestAnimationFrame(this.frame);
+      if (this.rainbow) this.onHue?.(this.at.h);
+      if (moving || this.rainbow) this.raf = requestAnimationFrame(this.frame);
     };
 
-    rgb() {
-      return hsvToRgb(this.at.h, this.at.s, this.at.v);
+    rgb(h = this.at.h) {
+      return hsvToRgb(h, this.at.s, this.at.v);
     }
 
-    css() {
-      const [r, g, b] = this.rgb();
+    css(h = this.at.h) {
+      const [r, g, b] = this.rgb(h);
       const a = Math.round(this.at.a * 100) / 100;
       return a >= 1 ? `#${hex2(r)}${hex2(g)}${hex2(b)}` : `rgba(${r}, ${g}, ${b}, ${a})`;
     }
@@ -523,7 +584,9 @@
 
     emit() {
       this.paintReadout();
-      const css = this.css();
+      // Mid-rainbow the saved color keeps its base hue; every tab adds the
+      // same clock-driven offset itself, so nothing is written as the hue turns.
+      const css = this.css(this.rainbow ? this.to.h : this.at.h);
       if (css === this.lastCss) return;
       this.lastCss = css;
       if (this.live) this.onColor(css);
@@ -597,24 +660,45 @@
     save({ easing: v });
     show(true);
   });
+  const rainbowSpeed = new Slider($('rainbow_speed'), (v) => {
+    save({ rainbowSpeed: v, color: picker.setSpeed(v) });
+    renderColor();
+  });
   // Touching the picker always means a custom color, even under Match page.
   const picker = new ColorPicker((css) => {
-    save({ color: css, colorMode: 'custom' });
-    renderColor();
+    if (settings.colorMode !== 'custom') return setMode('custom');
+    save({ color: css });
     show(false);
   });
+
+  // Match page and the custom color are the two modes. The rainbow belongs to
+  // the custom one: Match page pauses it, and it picks up again after.
+  function setMode(mode, patch = {}) {
+    Object.assign(settings, patch);
+    const color = picker.setRainbow(mode === 'custom' && settings.rainbow);
+    save({ ...patch, colorMode: mode, color });
+    renderColor();
+    show(false);
+  }
 
   function renderColor() {
     const auto = settings.colorMode !== 'custom';
     $('match').checked = auto;
+    $('rainbow').checked = settings.rainbow;
     ui.classList.toggle('match', auto);
+    // The rainbow visuals show it running, not just switched on.
+    ui.classList.toggle('rainbow', settings.rainbow && !auto);
   }
 
-  $('match').onchange = (e) => {
-    save({ colorMode: e.target.checked ? 'auto' : 'custom' });
-    renderColor();
-    show(false);
+  // The Rainbow label and switch track scroll with the hue the picker is
+  // showing, which is the highlight's hue too.
+  picker.onHue = (h) => {
+    ui.style.setProperty('--rainbow-shift', `${(-h * 120).toFixed(2)}px`);
+    $('rainbow_fill').setAttribute('gradientTransform', `translate(${(-h * 35).toFixed(3)} 0)`);
   };
+
+  $('match').onchange = (e) => setMode(e.target.checked ? 'auto' : 'custom');
+  $('rainbow').onchange = (e) => setMode('custom', { rainbow: e.target.checked });
 
   // Chrome's own screen color picker. The pick is saved the moment it arrives,
   // since clicking outside can be what closes an extension popup.
@@ -630,7 +714,8 @@
         const [r, g, b] = parseColor(sRGBHex);
         const a = Math.round(picker.to.a * 100) / 100;
         const css = a >= 1 ? sRGBHex : `rgba(${r}, ${g}, ${b}, ${a})`;
-        save({ color: css, colorMode: 'custom' });
+        picker.setRainbow(false);
+        save({ color: css, colorMode: 'custom', rainbow: false });
         flush();
         picker.glideTo(css);
         renderColor();
@@ -673,7 +758,8 @@
     duration.set(settings.duration, false);
     radius.set(settings.radius, false);
     easing.select(settings.easing, false);
-    picker.setColor(settings.color, true);
+    rainbowSpeed.set(settings.rainbowSpeed, false);
+    picker.load(settings.color, settings.rainbow && settings.colorMode === 'custom', settings.rainbowSpeed);
     renderColor();
   }
 

@@ -25,6 +25,8 @@
     radius: 4, // px, the bars' corners
     colorMode: 'auto', // 'auto' uses the page's own selection color, else Chrome's
     color: 'rgba(124, 92, 255, 0.4)', // any CSS color; see-through suits light and dark pages alike
+    rainbow: false, // turn the hue of `color` with the clock, see rainbowColor(); paused under 'auto'
+    rainbowSpeed: 3, // 1 is a 10s lap round the hue wheel, 10 is 1s
   };
   const TEST = !!globalThis.__SMOOTHSELECTION_TEST__;
   // The extension's chrome.*, or a stand-in when this runs as a page script.
@@ -591,10 +593,16 @@
   // Whether the page recolors selected text in el, which an overlay can't do,
   // so Chrome keeps drawing those selections. Our rule leaves the color alone,
   // so this needs no restyle.
+  // Only a page's own ::selection rule counts. The browser's styles can give
+  // a ::selection text color of their own (Brave greys a <ul>'s), which made
+  // every selection across list items look recolored.
   function recolors(el) {
     let v = recolored.get(el);
     if (v === undefined) {
-      v = getComputedStyle(el, '::selection').color !== getComputedStyle(el).color;
+      const rules = selectionRules();
+      v = rules && !rules.some((s) => reaches(s, el))
+        ? false
+        : getComputedStyle(el, '::selection').color !== getComputedStyle(el).color;
       recolored.set(el, v);
     }
     return v;
@@ -1093,7 +1101,8 @@
       segs = segs.filter((s) => !(s.dying && s.b - s.a < 0.01));
       const incomplete = draw();
       if (!segs.length) dropIndex();
-      if ((moving || incomplete) && !paused) rafId = requestAnimationFrame(frame);
+      // In rainbow mode the color keeps turning while anything is drawn.
+      if ((moving || incomplete || cycling()) && !paused) rafId = requestAnimationFrame(frame);
       else scheduleProbe();
     } catch (err) {
       clearAll();
@@ -1165,12 +1174,51 @@
     s.tb = tb;
   }
 
-  // What a segment is drawn in: the custom color, or the page's own selection
-  // color for where it started, or Chrome's. A color Chrome can't read falls
-  // back to Chrome's, so the selection never goes invisible.
+  // What a segment is drawn in: the custom color (turning, in rainbow mode),
+  // or the page's own selection color for where it started, or Chrome's. A
+  // color Chrome can't read falls back to Chrome's, so the selection never
+  // goes invisible.
   function colorOf(seg) {
-    if (settings.colorMode === 'custom' && typeof settings.color === 'string' && CSS.supports('color', settings.color)) return settings.color;
+    if (settings.colorMode === 'custom' && typeof settings.color === 'string' && CSS.supports('color', settings.color)) {
+      return settings.rainbow ? rainbowColor() : settings.color;
+    }
     return seg.own || 'Highlight';
+  }
+
+  function cycling() {
+    return settings.colorMode === 'custom' && settings.rainbow && segs.length > 0;
+  }
+
+  // Keeps the saved color's saturation, brightness and opacity and turns its
+  // hue with the wall clock. Smooth Caret and the popup use the same formula,
+  // so they all show the same color at the same moment.
+  let rainbowBase = null;
+  let parseCtx = null;
+  function rainbowColor() {
+    if (!rainbowBase) rainbowBase = toHsva(settings.color);
+    const { h, s, v, a } = rainbowBase;
+    const hue = (((h + (Date.now() / 1000) * (settings.rainbowSpeed / 10)) % 1) + 1) % 1;
+    const f = (n) => {
+      const k = (n + hue * 6) % 6;
+      return Math.round((v - v * s * Math.max(0, Math.min(k, 4 - k, 1))) * 255);
+    };
+    return `rgba(${f(5)}, ${f(3)}, ${f(1)}, ${a})`;
+  }
+
+  function toHsva(css) {
+    // Canvas normalizes any CSS color to #rrggbb or rgba(r, g, b, a).
+    parseCtx ||= document.createElement('canvas').getContext('2d');
+    parseCtx.fillStyle = '#000';
+    parseCtx.fillStyle = css;
+    const c = parseCtx.fillStyle;
+    const [r, g, b, a = 1] = c[0] === '#'
+      ? [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255)
+      : c.match(/[\d.]+/g).map((n, i) => (i < 3 ? n / 255 : +n));
+    const max = Math.max(r, g, b);
+    const d = max - Math.min(r, g, b);
+    let h = 0;
+    if (d) h = max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return { h: h / 6, s: max ? d / max : 0, v: max, a };
   }
 
   // Layout can change with no event to go by (a hover style, a transition, an
@@ -1407,6 +1455,7 @@
   }
 
   function applySettings() {
+    rainbowBase = null;
     setRadius(Math.min(Math.max(+settings.radius || 0, 0), 50));
     if (!isOn()) clearAll();
     // A color change shows on the next frame; motion changes apply to the

@@ -526,7 +526,7 @@
       // holds back for a while.
       const scrolled = new Promise((r) => {
         sc.addEventListener('scroll', r, { once: true });
-        setTimeout(r, 2000);
+        setTimeout(r, 5000);
       });
       sc.scrollTop = 45;
       await scrolled;
@@ -681,6 +681,25 @@
       return [ok && custom.length && custom.every((c) => c === 'rgba(0, 128, 0, 0.5)')
         && bad.every((c) => /255, 224, 102/.test(c)) && auto.every((c) => /255, 224, 102/.test(c)),
       `custom ${custom[0]}; unreadable color ${bad[0]}; Match page ${auto[0]}; ${msg}`];
+    }],
+
+    ['rainbow: the custom color turns with the clock; Match page stops it', async () => {
+      await show($('p1'));
+      await select($('plain'), 'glides', 'fills them');
+      await settle();
+      chrome.storage.local.set({ colorMode: 'custom', color: 'rgb(255, 0, 0)', rainbow: true, rainbowSpeed: 10 });
+      dbg().tick(performance.now());
+      const c1 = dbg().bars().map((b) => b.color);
+      await wait(250);
+      dbg().tick(performance.now());
+      const c2 = dbg().bars().map((b) => b.color);
+      chrome.storage.local.set({ colorMode: 'auto' });
+      dbg().tick(performance.now());
+      const c3 = dbg().bars().map((b) => b.color);
+      chrome.storage.local.set({ rainbow: false, rainbowSpeed: 3, color: 'rgba(124, 92, 255, 0.4)' });
+      const one = (c) => c.length > 0 && c.every((x) => x === c[0]);
+      return [one(c1) && one(c2) && c1[0] !== c2[0] && /^rgba?\(/.test(c1[0]) && c3.every((x) => x === 'highlight'),
+        `${c1[0]}, 250ms later ${c2[0]}; Match page ${c3[0]}`];
     }],
 
     ['replay plays the highlight again from where it was started', async () => {

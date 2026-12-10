@@ -355,8 +355,36 @@ footer .label { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; 
 .picker canvas { display: block; width: 100%; touch-action: none; }
 #color_field { height: 104px; cursor: crosshair; }
 #color_slider, #opacity_slider { height: 18px; cursor: pointer; }
-/* Under Match page, the custom color steps back. It all stays usable:
-   touching any of it switches back. */
-.swatch_hex { transition: opacity .3s; }
-.ui.match :is(.swatch_hex, .picker) { opacity: .4; }
-.ui.match :is(.swatch_hex, .picker):hover { opacity: .7; }
+/* Under Match page, everything that belongs to the custom color steps back
+   together. It all stays usable: touching any of it switches back. */
+.swatch_hex, .rainbow_row { transition: opacity .3s; }
+.ui.match :is(.swatch_hex, .picker, .rainbow_row) { opacity: .4; }
+.ui.match :is(.swatch_hex, .picker, .rainbow_row):hover { opacity: .7; }
+
+/* ---------- rainbow ---------- */
+
+.rainbow_controls { display: flex; align-items: center; gap: 10px; }
+/* The speed control slides out from behind the switch while the rainbow runs. */
+.speed {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 142px;
+  overflow: clip;
+  overflow-clip-margin: 4px;
+  transition: width .45s var(--ease), opacity .3s;
+}
+.ui:not(.rainbow) .speed { width: 0; opacity: 0; pointer-events: none; }
+.speed_label { flex: none; color: var(--muted); font-size: 12px; }
+.slider_block.mini { flex: none; width: 96px; }
+.rainbow_label { cursor: pointer; }
+#rainbow:checked + .switch .switch_bg { fill: url(#rainbow_fill); }
+/* The label's gradient is shifted by the rainbow's current hue (popup.js),
+   so it moves with the highlight and never jumps when the speed changes. */
+.ui.rainbow .rainbow_label {
+  background: linear-gradient(90deg, #ff4d4d, #ffb84d, #e8ff4d, #4dff88, #4dd2ff, #a64dff, #ff4d4d)
+    var(--rainbow-shift, 0px) 0 / 120px 100% repeat-x;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
