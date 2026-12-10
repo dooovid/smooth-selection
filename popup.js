@@ -36,6 +36,7 @@
     Object.assign(settings, patch);
     // content.js on this page listens for this, ahead of storage.
     dispatchEvent(new CustomEvent('smoothselection:preview', { detail: patch }));
+    paintLook();
     pending = { ...pending, ...patch };
     if (!timer) timer = setTimeout(flush, 100);
   }
@@ -70,6 +71,106 @@
     range.setEnd(text, text.data.indexOf('.') + 1);
     sel.removeAllRanges();
     sel.addRange(range);
+  }
+
+  // ---------- the look ----------
+
+  // The popup is drawn in your highlight: its color, rounding and motion go
+  // into the CSS variables popup.css builds the controls from.
+  function paintLook() {
+    const [r, g, b, a] = parseColor(highlightNow());
+    // A faint highlight would make faint controls; this much always shows.
+    const alpha = Math.max(a, 0.5);
+    const over = (c) => c * alpha + 33 * (1 - alpha); // on the popup's #212121
+    const st = ui.style;
+    st.setProperty('--hl', `rgb(${r} ${g} ${b} / ${alpha})`);
+    st.setProperty('--hl-solid', `rgb(${r} ${g} ${b})`);
+    st.setProperty('--hl-text', luminance(over(r), over(g), over(b)) > 0.4 ? '#141414' : '#fff');
+    st.setProperty('--hl-solid-text', luminance(r, g, b) > 0.4 ? '#141414' : '#fff');
+    st.setProperty('--hl-radius', `${clamp(+settings.radius || 0, 0, 50)}px`);
+    const { ms, timing } = motionCss(settings.duration, settings.easing);
+    st.setProperty('--glide', `${ms}ms`);
+    st.setProperty('--glide-ease', timing);
+  }
+
+  // What the highlight is drawn in right now: the custom color (at its hue
+  // this instant, in rainbow mode), else Chrome's own.
+  function highlightNow() {
+    if (settings.colorMode !== 'custom') return systemHighlight();
+    if (settings.rainbow) return picker.css();
+    return settings.color;
+  }
+
+  // Chrome's highlight color, which follows the system accent color. Read
+  // in a light color scheme, as the bars on a page are drawn.
+  let sysHighlight = null;
+  function systemHighlight() {
+    if (!sysHighlight) {
+      const probe = document.createElement('i');
+      probe.style.cssText = 'position:absolute;color-scheme:light;color:Highlight';
+      document.body.append(probe);
+      sysHighlight = getComputedStyle(probe).color;
+      probe.remove();
+    }
+    return sysHighlight;
+  }
+
+  function luminance(r, g, b) {
+    const lin = (c) => {
+      c /= 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    };
+    return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  }
+
+  // Your glide and easing as a CSS timing function: content.js's curves (see
+  // glide() there), sampled over one move until they settle. A spring takes a
+  // while longer than the glide to stop wobbling, so its transition does too.
+  const motions = new Map();
+  function motionCss(duration, easing) {
+    const key = `${duration}|${easing}`;
+    if (motions.has(key)) return motions.get(key);
+    const dur = duration / 1000;
+    let out = { ms: 0, timing: 'linear' };
+    if (dur > 0) {
+      const dt = 1 / 120;
+      const w = 4.74 / dur;
+      let x = -1; // where the end is, relative to where it's headed
+      let v = 0;
+      const xs = [0];
+      while (xs.length < 1200 && (x !== 0 || v !== 0)) {
+        let x1;
+        let v1 = 0;
+        if (easing === 'linear') {
+          x1 = Math.min(0, x + dt / dur);
+        } else if (easing === 'ease-in-out') {
+          const e = Math.exp(-w * dt);
+          x1 = (x + (v + w * x) * dt) * e;
+          v1 = (v - w * (v + w * x) * dt) * e;
+        } else if (easing === 'spring') {
+          const z = 0.7;
+          const wd = w * Math.sqrt(1 - z * z);
+          const e = Math.exp(-z * w * dt);
+          const c = (v + z * w * x) / wd;
+          x1 = e * (x * Math.cos(wd * dt) + c * Math.sin(wd * dt));
+          v1 = e * (v * Math.cos(wd * dt) - (x * wd + z * w * c) * Math.sin(wd * dt));
+        } else {
+          x1 = x * Math.exp((-3 / dur) * dt);
+        }
+        if (Math.abs(x1) < 0.002 && Math.abs(v1) < 0.05) {
+          x1 = 0;
+          v1 = 0;
+        }
+        x = x1;
+        v = v1;
+        xs.push(1 + x);
+      }
+      const n = Math.min(40, xs.length - 1);
+      const points = Array.from({ length: n + 1 }, (_, i) => +xs[Math.round((i * (xs.length - 1)) / n)].toFixed(4));
+      out = { ms: Math.round((xs.length - 1) * dt * 1000), timing: `linear(${points.join(', ')})` };
+    }
+    motions.set(key, out);
+    return out;
   }
 
   // ---------- slider ----------
@@ -693,6 +794,7 @@
   // The Rainbow label and switch track scroll with the hue the picker is
   // showing, which is the highlight's hue too.
   picker.onHue = (h) => {
+    paintLook();
     ui.style.setProperty('--rainbow-shift', `${(-h * 120).toFixed(2)}px`);
     $('rainbow_fill').setAttribute('gradientTransform', `translate(${(-h * 35).toFixed(3)} 0)`);
   };
@@ -761,6 +863,7 @@
     rainbowSpeed.set(settings.rainbowSpeed, false);
     picker.load(settings.color, settings.rainbow && settings.colorMode === 'custom', settings.rainbowSpeed);
     renderColor();
+    paintLook();
   }
 
   $('enabled').onchange = (e) => {
@@ -777,7 +880,12 @@
   // showing, so everything opens in place rather than sliding there.
   let waiting = 2;
   const arrived = () => {
-    if (--waiting === 0) requestAnimationFrame(() => requestAnimationFrame(() => ui.classList.remove('opening')));
+    if (--waiting > 0) return;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      ui.classList.remove('opening');
+      // The first thing you see is your highlight gliding in.
+      setTimeout(() => show(false), 150);
+    }));
   };
 
   chrome.storage.local.get(DEFAULTS, (s) => {
