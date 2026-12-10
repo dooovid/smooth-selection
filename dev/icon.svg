@@ -1,12 +1,53 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-  <!-- A highlight three lines long, still growing: Smooth Caret's purple, and
-       its trail of fading steps on the last line. -->
-  <g fill="#6f59f4">
-    <rect x="16" y="24" width="96" height="24" rx="7"/>
-    <rect x="16" y="52" width="96" height="24" rx="7"/>
-    <rect x="16" y="80" width="44" height="24" rx="7"/>
-    <rect x="64" y="80" width="13" height="24" rx="5" fill-opacity=".6"/>
-    <rect x="81" y="80" width="11" height="24" rx="4.5" fill-opacity=".35"/>
-    <rect x="96" y="80" width="9" height="24" rx="4" fill-opacity=".15"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 200 200" fill="none">
+  <!-- The Smooth Selection mark, made the way Smooth Caret's is in Figma: a
+       white tile, one #6F59F4 rectangle leaning 10 degrees and repeated, every
+       copy with the same inner shadow from above (y 4, blur 4, black 25%), and
+       the older copies fainter (20%, 50%) and more out of focus (layer blur 4
+       and 2).
+       Smooth Caret's rectangle is a caret, repeated along the line. This one
+       is a line of highlight, repeated down the page: a selection across three
+       lines, the first the oldest and the last the newest.
+       dev/render-icons.sh renders this file into the PNGs. -->
+  <rect width="200" height="200" rx="25" fill="#fff"/>
+  <!-- The filters are on groups, as in Figma's export, so that they work in
+       the tile's coordinates and not in each leaning rectangle's. -->
+  <g fill="#6F59F4">
+    <g filter="url(#oldest)"><rect width="68" height="36" transform="matrix(1 0 -.173648 .984808 101.766 38.942)"/></g>
+    <g filter="url(#older)"><rect width="118" height="36" transform="matrix(1 0 -.173648 .984808 44.126 82.273)"/></g>
+    <g filter="url(#newest)"><rect width="66" height="36" transform="matrix(1 0 -.173648 .984808 36.485 125.605)"/></g>
   </g>
+  <defs>
+    <!-- Each filter: the line at its opacity, then the inner shadow over it
+         (the line minus itself moved down 4 and blurred is the strip under its
+         top edge, in black at 25%), then the layer blur.
+         The opacity is set here and not as fill-opacity so that the shadow is
+         cut from the line's real edge. Figma's export cuts it from every pixel
+         the line touches at all, which leaves a dark nub on the corners when
+         this is drawn small (32 and 48 px). -->
+    <filter id="oldest" x="0" y="0" width="200" height="200" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feComponentTransfer in="SourceGraphic" result="line"><feFuncA type="linear" slope=".2"/></feComponentTransfer>
+      <feOffset in="SourceAlpha" dy="4"/>
+      <feGaussianBlur stdDeviation="2" result="below"/>
+      <feComposite in="SourceAlpha" in2="below" operator="out"/>
+      <feComponentTransfer><feFuncA type="linear" slope=".25"/></feComponentTransfer>
+      <feBlend in2="line"/>
+      <feGaussianBlur stdDeviation="2"/>
+    </filter>
+    <filter id="older" x="0" y="0" width="200" height="200" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feComponentTransfer in="SourceGraphic" result="line"><feFuncA type="linear" slope=".5"/></feComponentTransfer>
+      <feOffset in="SourceAlpha" dy="4"/>
+      <feGaussianBlur stdDeviation="2" result="below"/>
+      <feComposite in="SourceAlpha" in2="below" operator="out"/>
+      <feComponentTransfer><feFuncA type="linear" slope=".25"/></feComponentTransfer>
+      <feBlend in2="line"/>
+      <feGaussianBlur stdDeviation="1"/>
+    </filter>
+    <filter id="newest" x="0" y="0" width="200" height="200" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feOffset in="SourceAlpha" dy="4"/>
+      <feGaussianBlur stdDeviation="2" result="below"/>
+      <feComposite in="SourceAlpha" in2="below" operator="out"/>
+      <feComponentTransfer><feFuncA type="linear" slope=".25"/></feComponentTransfer>
+      <feBlend in2="SourceGraphic"/>
+    </filter>
+  </defs>
 </svg>
