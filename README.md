@@ -4,7 +4,8 @@ Smooth Selection is a free, open-source Chrome extension that gives every
 website a smooth highlight: when you select text, the highlight glides into
 place instead of jumping, filling each line in reading order. It also lets
 you change the text highlight color, which Chrome has no setting for: any
-color and opacity, rounded corners, or a rainbow. From the maker of
+color and opacity, rounded corners, or a rainbow. There's also one script
+for desktop apps built on Electron. From the maker of
 [Smooth Caret](https://github.com/dooovid/smooth-caret), the smooth typing
 cursor.
 
@@ -45,6 +46,96 @@ the extension's card, then reload the page. Reloading only the page keeps
 the content script Chrome read when the extension was loaded. The popup is
 read from disk each time it opens, so it can look up to date while pages
 still run the old script.
+
+## Install in an Electron app
+
+Desktop apps like Claude, Slack, Discord and Notion are web pages inside
+Electron, where Chrome extensions can't reach.
+[`smooth-selection.js`](smooth-selection.js) is the same highlight as a
+single script you paste into the app's DevTools. It has no popup: change it
+from the console instead.
+
+### Paste it into DevTools
+
+1. **Turn on DevTools**, if the app keeps them off:
+   - **Claude:** run this, then quit and reopen Claude:
+     ```bash
+     echo '{"allowDevTools": true}' > ~/Library/Application\ Support/Claude/developer_settings.json
+     ```
+   - **Discord:** quit Discord, add `"DANGEROUS_ENABLE_DEVTOOLS_ONLY_ENABLE_IF_YOU_KNOW_WHAT_YOURE_DOING": true` to `~/Library/Application Support/discord/settings.json`, and reopen it.
+   - **Other apps** often have DevTools on already. If the shortcut in step 3 does nothing, the prompt below can find the setting for you.
+2. **Copy the script.** On a Mac this puts it on your clipboard:
+   ```bash
+   curl -s https://raw.githubusercontent.com/dooovid/smooth-selection/main/smooth-selection.js | pbcopy
+   ```
+   Or open [`smooth-selection.js`](smooth-selection.js) on GitHub and use its **Copy raw file** button.
+3. **Paste it into the console.** Press ⌘⌥I (Ctrl+Shift+I on Windows and Linux), open the **Console** tab, paste and press Enter. If the console warns you about pasting, type `allow pasting`, press Enter and paste again.
+
+Selecting text now glides. Pasting it again changes nothing. To change it,
+type into the same console:
+
+```js
+smoothSelection.set({ colorMode: 'custom', color: 'rgba(255, 92, 170, 0.4)', radius: 8 })
+smoothSelection.set({ duration: 250, easing: 'spring' })
+smoothSelection.set({ colorMode: 'custom', rainbow: true })
+smoothSelection.off()  // Chrome's own highlight again; smoothSelection.on() brings it back
+smoothSelection.settings  // what it's using now
+```
+
+The settings and their defaults are listed at the top of
+[`content.js`](content.js) (`DEFAULTS`). Easings are `ease-out`,
+`ease-in-out`, `spring` and `linear`. `colorMode` is `'auto'` (the app's own
+selection color) or `'custom'` (`color`, which `rainbow` turns).
+
+It lasts until the window reloads or the app restarts, settings included,
+so paste it again then. To make that quicker, save it once as a snippet
+under **Sources → Snippets**, with any `smoothSelection.set(...)` you want
+added at the end, and run it from there with ⌘Enter (Ctrl+Enter).
+
+**Prompt for an agent:** a coding agent (Claude Code, Codex, Cursor…) can do
+steps 1 and 2 for you. Paste this in, with your app's name in the first line:
+
+```text
+Help me run Smooth Selection in my ___ desktop app by pasting it into the app's DevTools console.
+
+Smooth Selection (https://github.com/dooovid/smooth-selection) replaces the text-selection highlight with one that glides into place. For apps a browser extension can't reach, it ships as one self-contained script:
+https://raw.githubusercontent.com/dooovid/smooth-selection/main/smooth-selection.js
+Pasting it into a page's console starts it right away. Running it a second time changes nothing. smoothSelection.set({...}) in the console changes its settings, and smoothSelection.off() turns it off.
+
+1. Check that the app is built on Electron (or Chromium).
+2. Find out whether its DevTools are turned off, and if so, how this app turns them on (a settings file, a flag, an environment variable). Turn them on without modifying the app's own files: they're code-signed and get replaced on every update. Back up any file you change, and ask me before quitting the app if it needs a restart.
+3. Download the script and read it before I run it. It should make no network requests. Then copy it to my clipboard.
+4. Tell me the shortcut that opens DevTools in this app.
+
+When you're done, tell me how to undo the DevTools change.
+```
+
+### More permanent: a launcher made by an agent
+
+Pasting has to be redone every time the app starts. If you want Smooth
+Selection in every window automatically, a coding agent can build you a
+launcher that starts the app and injects the script itself. It works over
+the app's remote debugging port, so while the app runs this way, other
+programs on your computer can control it too. Paste this in, with your app's
+name in the first line:
+
+```text
+Set up Smooth Selection in my ___ desktop app with a launcher.
+
+Smooth Selection (https://github.com/dooovid/smooth-selection) replaces the text-selection highlight with one that glides into place. For apps a browser extension can't reach, it ships as one self-contained script:
+https://raw.githubusercontent.com/dooovid/smooth-selection/main/smooth-selection.js
+Running it in a page starts it right away. Running it a second time changes nothing, so injecting it twice is harmless. Settings are changed with smoothSelection.set({...}) after it runs (the settings and defaults are DEFAULTS at the top of content.js in the repo) and last until the page reloads.
+
+What I want: Smooth Selection in every window of the app, every time I open it, and after the app reloads a window. Don't modify the app's own files: they're code-signed and get replaced on every update.
+
+1. Check that the app is built on Electron (or Chromium), and find how to start it from the command line on this computer.
+2. Download the script and read it before running it. It should make no network requests.
+3. Build a small launcher that quits the app if it's running, starts it with --remote-debugging-port on 127.0.0.1, and stays connected over the Chrome DevTools Protocol. For every page target, including windows opened later, it calls Page.addScriptToEvaluateOnNewDocument with the script, plus Runtime.evaluate once for the page that's already loaded. If I want different settings, append a smoothSelection.set({...}) call to the injected script. Make the launcher one thing I can double-click or run, and have it exit when the app quits.
+4. If the app ignores or blocks the debugging flag, stop and tell me. I'll paste the script into DevTools instead.
+5. Tell me the trade-off: while the debugging port is open, other programs on this computer can control the app.
+
+When you're done, tell me how to start the app with Smooth Selection, and how to undo everything.
+```
 
 ## How it works
 
@@ -91,6 +182,9 @@ From this folder, `python3 -m http.server 8793`, then:
   them is the real one, so re-run it after changing the popup.
 - `dev/package.sh` zips the extension into `dev/store/` for upload.
 - `dev/store/LISTING.md` has every field the Web Store dashboard asks for.
+- `node dev/inject/build.mjs` rebuilds `smooth-selection.js`, the Electron
+  script, from `content.js` and `dev/inject/`. Re-run it after changing
+  `content.js`, and commit both.
 
 ## Known gaps
 
