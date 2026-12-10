@@ -572,7 +572,9 @@
           level: p.sc ? p.level : sc ? parseInt(cs.zIndex, 10) || 0 : 0,
           opaque: p.opaque && cs.opacity !== '0',
           shown: p.opaque && cs.opacity !== '0' && cs.visibility === 'visible',
-          selectable: cs.userSelect !== 'none',
+          // Chrome ignores user-select: none in text you can edit. Claude's
+          // Code tab sets it on everything, its message box included.
+          selectable: cs.userSelect !== 'none' || el.isContentEditable,
           bg,
           dark,
           clip,
