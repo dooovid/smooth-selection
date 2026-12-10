@@ -64,7 +64,13 @@
   #dark { background: #16181d; color: #e6e6e6; }
   #dark > b { color: #9aa; }
   #scroller { height: 150px; overflow: auto; border: 1px solid #dde; border-radius: 8px; padding: 0 10px; }
-  #fields input, #fields textarea { width: 100%; box-sizing: border-box; font: inherit; margin-bottom: 8px; }
+  #fields input, #fields textarea, #fields2 input { width: 100%; box-sizing: border-box; font: inherit; margin-bottom: 8px; }
+  #fields2 input { padding: 4px 12px; border: 2px solid #99a; border-radius: 6px; }
+  /* Like Amazon's search bar: flex items with z-index, none of them positioned. */
+  #zrow { display: flex; }
+  #zbar { display: flex; flex: 1; z-index: 198; background: #232f3e; padding: 6px; border-radius: 8px; }
+  #zinput { flex: 1; z-index: 9; background: #fff; border: 0; border-radius: 4px; padding: 6px 10px; font: inherit; min-width: 0; }
+  #zp { z-index: 2; margin: 8px 0 0; padding: 4px 8px; background: #fff8e0; border-radius: 6px; }
   #editable { border: 1px dashed #99a; border-radius: 6px; padding: 6px 8px; outline: none; }
   #custom p::selection { background: #ffe066; }
   #inverted p::selection { background: #111; color: #fff; }
@@ -113,10 +119,29 @@
   </div>
 
   <div class="case" id="fields">
-    <b>Fields (Chrome draws these)</b>
-    <input id="input" value="Text in an input keeps Chrome's own highlight">
-    <textarea id="textarea" rows="2">Text in a textarea keeps Chrome's own highlight too.</textarea>
+    <b>Fields</b>
+    <input id="input" value="Text in an input glides too, measured with a hidden copy of the field">
+    <textarea id="textarea" rows="2">Text in a textarea glides as well, line by line.
+It scrolls on its own, and the highlight scrolls with it.
+A third line, out of view at first.
+And a fourth.</textarea>
     <div id="editable" contenteditable="true">This div is contenteditable. Its selection is drawn by the extension; typing over it must not leave stale bars behind.</div>
+  </div>
+
+  <div class="case" id="fields2">
+    <b>More fields</b>
+    <input id="long" value="A long input whose text runs well past its right edge, so selecting to the end scrolls it sideways and its start goes out of view">
+    <input id="rtl-input" dir="rtl" lang="he" value="טקסט מימין לשמאל בשדה קלט, שנבחר כדי לבדוק את הצד הנכון">
+    <input id="centered" style="text-align: center" value="Centered words in a field">
+    <input id="password" type="password" value="hunter22hunter22">
+    <input id="email" type="email" value="someone@example.com">
+    <div id="field-host"></div>
+  </div>
+
+  <div class="case" id="zcase">
+    <b>Flex items with a z-index</b>
+    <div id="zrow"><div id="zbar"><input id="zinput" value="noise cancelling wireless headphones"></div></div>
+    <div style="display: flex"><p id="zp">Text in a flex item with a z-index and a background of its own.</p></div>
   </div>
 
   <div class="case" id="controls">
@@ -167,6 +192,8 @@
 
   document.getElementById('open-host').attachShadow({ mode: 'open' }).innerHTML =
     '<p style="margin:8px 0 0">This paragraph is inside an open shadow root. Selections inside one keep Chrome\'s highlight.</p>';
+  document.getElementById('field-host').attachShadow({ mode: 'open' }).innerHTML =
+    '<input id="shadow-input" value="An input inside a shadow root, which our rule has to reach" style="width:100%;box-sizing:border-box;font:inherit">';
   document.getElementById('open-dialog').onclick = () => document.getElementById('dlg').showModal();
   document.getElementById('close-dialog').onclick = () => document.getElementById('dlg').close();
   document.getElementById('on').onchange = (e) => chrome.storage.local.set({ enabled: e.target.checked });
@@ -302,6 +329,52 @@
     return [!st.hide && !bars.length, `hide ${st.hide}, ${bars.length} bars`];
   }
 
+  // Chrome's own caret for offset k in a field, on the line through y: where
+  // its highlight for a selection ending there starts or stops.
+  function caretX(el, k, y) {
+    const r = el.getBoundingClientRect();
+    const root = el.getRootNode();
+    const opts = root !== document ? { shadowRoots: [root] } : undefined;
+    for (let x = r.left; x <= r.right; x += 0.5) {
+      const p = document.caretPositionFromPoint(x, y, opts);
+      if (p && p.offsetNode === el && p.offset === k) return p.getClientRect().left;
+    }
+    return null;
+  }
+
+  // A field's one-line selection [from, to) drawn as one bar whose ends are
+  // on Chrome's carets, with Chrome's highlight hidden in that field only.
+  async function fieldMatches(el, from, to, dir) {
+    el.focus({ preventScroll: true });
+    el.setSelectionRange(from, to, dir);
+    await settle();
+    const bars = dbg().bars();
+    const b = bars[0];
+    if (!b) return [false, `no bars; marked ${dbg().marked()}`];
+    const y = (b.t + b.b) / 2;
+    const xs = [caretX(el, from, y), caretX(el, to, y)];
+    const [l, r] = xs[0] < xs[1] ? xs : [xs[1], xs[0]];
+    const near = (p, q) => q != null && Math.abs(p - q) < 1.5;
+    const hidden = /rgba\(0, 0, 0, 0\)|transparent/.test(getComputedStyle(el, '::selection').backgroundColor);
+    const id = el.id;
+    const ok = bars.length === 1 && near(b.l, l) && near(b.r, r) && hidden && dbg().marked().join() === id;
+    return [ok, `${bars.length} bar ${b.l.toFixed(1)}–${b.r.toFixed(1)}, Chrome's carets ${l && l.toFixed(1)}–${r && r.toFixed(1)}; `
+      + `Chrome's highlight hidden ${hidden}; marked ${dbg().marked()}`];
+  }
+
+  // The box a field shows its text in: an input's content box, a textarea's
+  // padding box.
+  function textBox(el) {
+    const r = el.getBoundingClientRect();
+    const cs = getComputedStyle(el);
+    const n = (v) => parseFloat(v) || 0;
+    const input = el.localName === 'input';
+    const l = r.left + n(cs.borderLeftWidth) + (input ? n(cs.paddingLeft) : 0);
+    const rr = r.right - n(cs.borderRightWidth) - (input ? n(cs.paddingRight) : 0) - (input ? 0 : el.offsetWidth - el.clientWidth - n(cs.borderLeftWidth) - n(cs.borderRightWidth));
+    return { l, t: r.top + n(cs.borderTopWidth), r: rr, b: r.bottom - n(cs.borderBottomWidth) };
+  }
+  const insideBox = (bars, x) => bars.every((b) => b.l >= x.l - 0.5 && b.r <= x.r + 0.5 && b.t >= x.t - 0.5 && b.b <= x.b + 0.5);
+
   // How many lines a set of rects is on.
   const lines = (rects) => new Set(rects.map((r) => Math.round((r.t + r.b) / 2 / 4))).size;
 
@@ -405,20 +478,172 @@
         `old heads to ${old.ta} (its end ${old.b}); new starts at ${neu.a}..${neu.b}; bars over the middle paragraph: ${over.length}`];
     }],
 
-    ['text field selections keep Chrome\'s highlight', async () => {
+    ['input: drawn, its ends on Chrome\'s carets, Chrome\'s highlight hidden in that field only', async () => {
       await settle();
       await show($('input'));
-      $('input').focus();
-      $('input').setSelectionRange(5, 20);
+      const [ok, msg] = await fieldMatches($('input'), 5, 20);
+      const rule = dbg().state().hide;
+      const other = $('textarea').hasAttribute('smooth-selection-field');
+      return [ok && !rule && !other, `${msg}; page rule on ${rule}; textarea's highlight hidden ${other}`];
+    }],
+
+    ['a field selection grows from its anchor (backward: from its end)', async () => {
+      const el = $('input');
+      el.setSelectionRange(3, 3);
+      await settle();
+      el.setSelectionRange(5, 30, 'backward');
+      await wait(20);
+      const s = dbg().state().segs.find((x) => !x.dying && x.field === 'input');
+      if (!s || s.a !== s.b || s.a !== 30) return [false, `segment before any frame: ${JSON.stringify(s)}`];
+      dbg().tick(performance.now() + 30);
+      const t = dbg().state().segs.find((x) => !x.dying && x.field === 'input');
+      return [t.a < 30 && t.a > 5 && t.b === 30 && dbg().bars().length === 1, `after one frame ${t.a.toFixed(1)}–${t.b} heading ${t.ta}–${t.tb}`];
+    }],
+
+    ['textarea: one bar per line, moving with its own scrolling, cut at its padding box', async () => {
+      const el = $('textarea');
+      el.scrollTop = 0;
+      await show(el);
+      el.focus({ preventScroll: true });
+      el.setSelectionRange(10, el.value.length - 5);
+      await settle();
+      const before = dbg().bars();
+      const first = before[0];
+      const y = first && (first.t + first.b) / 2;
+      const c = first && caretX(el, 10, y);
+      const ok1 = before.length >= 2 && c != null && Math.abs(first.l - c) < 1.5 && insideBox(before, textBox(el));
+      const scrolled = new Promise((r) => {
+        el.addEventListener('scroll', r, { once: true });
+        setTimeout(r, 5000);
+      });
+      el.scrollTop = 20;
+      await scrolled;
+      await wait(10);
+      dbg().settle();
+      const after = dbg().bars();
+      // Each whole line's bar sits on that line of selected text, where
+      // Chrome puts its caret.
+      const mid = (b) => (b.t + b.b) / 2;
+      const onText = after.filter((b) => b.b - b.t > 8).every((b) => {
+        const p = document.caretPositionFromPoint(b.l + 1, mid(b));
+        const r = p && p.getClientRect();
+        return p && p.offsetNode === el && p.offset >= 10 && p.offset <= el.value.length - 5 && Math.abs((r.top + r.bottom) / 2 - mid(b)) < 4;
+      });
+      const moved = before.some((b) => after.some((a) => Math.abs(mid(a) - (mid(b) - 20)) < 4 && Math.abs(a.l - b.l) < 1));
+      const ok2 = moved && onText && insideBox(after, textBox(el));
+      el.scrollTop = 0;
+      return [ok1 && ok2, `${before.length} bars, first starts ${first && first.l.toFixed(1)} (Chrome's caret ${c && c.toFixed(1)}); `
+        + `scrolled 20px: ${after.length} bars, a line moved up 20px ${moved}, on the selected lines ${onText}, all inside the box ${insideBox(after, textBox(el))}`];
+    }],
+
+    ['a long input scrolled sideways: cut at its content box, still on Chrome\'s caret', async () => {
+      const el = $('long');
+      await show(el);
+      el.focus({ preventScroll: true });
+      el.setSelectionRange(10, el.value.length);
+      // What Shift+End does: the end comes into view.
+      const scrolled = new Promise((r) => {
+        el.addEventListener('scroll', r, { once: true });
+        setTimeout(r, 5000);
+      });
+      el.scrollLeft = el.scrollWidth;
+      await scrolled;
+      await settle();
+      const bars = dbg().bars();
+      const b = bars[0];
+      const box = textBox(el);
+      const c = b && caretX(el, el.value.length, (b.t + b.b) / 2);
+      const ok = el.scrollLeft > 0 && bars.length === 1 && Math.abs(b.l - box.l) < 1 && c != null && Math.abs(b.r - c) < 1.5 && insideBox(bars, box);
+      return [ok, `scrollLeft ${el.scrollLeft}; bar ${b && b.l.toFixed(1)}–${b && b.r.toFixed(1)}, content box ${box.l.toFixed(1)}–${box.r.toFixed(1)}, Chrome's caret at the end ${c && c.toFixed(1)}`];
+    }],
+
+    ['right-to-left and centered inputs', async () => {
+      await show($('fields2'));
+      const [ok1, m1] = await fieldMatches($('rtl-input'), 5, 20);
+      const [ok2, m2] = await fieldMatches($('centered'), 3, 14);
+      return [ok1 && ok2, `right to left: ${m1}; centered: ${m2}`];
+    }],
+
+    ['password and email fields keep Chrome\'s highlight', async () => {
+      $('password').focus({ preventScroll: true });
+      $('password').setSelectionRange(2, 9);
       await settle();
       const [ok1, m1] = nativeOnly();
-      $('textarea').focus();
-      $('textarea').setSelectionRange(3, 25);
-      await wait(20);
-      dbg().settle();
+      const pw = dbg().marked().length;
+      $('email').focus({ preventScroll: true });
+      $('email').select();
+      await settle();
       const [ok2, m2] = nativeOnly();
-      $('textarea').blur();
-      return [ok1 && ok2, `input: ${m1}; textarea: ${m2}`];
+      const em = dbg().marked().length;
+      return [ok1 && ok2 && !pw && !em, `password: ${m1}, ${pw} marked; email: ${m2}, ${em} marked`];
+    }],
+
+    ['an input in a shadow root: drawn, and the rule reaches it', async () => {
+      const el = $('field-host').shadowRoot.getElementById('shadow-input');
+      await show(el);
+      return fieldMatches(el, 4, 18);
+    }],
+
+    ['flex items with a z-index (like Amazon\'s search bar): bars at their level, above them', async () => {
+      await show($('zcase'));
+      const [ok1, m1] = await fieldMatches($('zinput'), 6, 16);
+      const z1 = dbg().bars().map((b) => b.z).join();
+      $('zinput').blur();
+      await wait(20);
+      await select($('zp'), 'Text in', 'of its own');
+      await settle();
+      const [ok2, m2] = matches(sel.getRangeAt(0));
+      const z2 = [...new Set(dbg().bars().map((b) => b.z))].join();
+      return [ok1 && ok2 && z1 === '198' && z2 === '2', `field: ${m1}, layer z-index ${z1}; text: ${m2}, layer z-index ${z2}`];
+    }],
+
+    ['typing over a field selection: its bars go at once', async () => {
+      const el = $('input');
+      await show(el);
+      const value = el.value;
+      el.focus({ preventScroll: true });
+      el.setSelectionRange(5, 20);
+      await settle();
+      const before = dbg().bars().length;
+      el.setRangeText('X', 5, 20, 'end');
+      await wait(20);
+      dbg().tick(performance.now() + 16);
+      const after = dbg().bars().length;
+      const segs = dbg().state().segs.filter((s) => s.field === 'input').length;
+      el.value = value;
+      return [before === 1 && after === 0 && segs === 0, `bars before ${before}, after one frame ${after}; segments left ${segs}`];
+    }],
+
+    ['leaving a field: its highlight winds back, then the field gets Chrome\'s rule back', async () => {
+      const el = $('input');
+      el.focus({ preventScroll: true });
+      el.setSelectionRange(5, 20);
+      await settle();
+      el.blur();
+      await wait(20);
+      const s = dbg().state().segs.find((x) => x.field === 'input');
+      dbg().settle();
+      dbg().tick(performance.now() + 16);
+      const marked = dbg().marked().length;
+      const has = el.hasAttribute('smooth-selection-field');
+      return [s && s.dying && s.ta === 5 && s.tb === 5 && !marked && !has, `heading to ${s && s.ta}–${s && s.tb}, dying ${s && s.dying}; marked after: ${marked}`];
+    }],
+
+    ['settings apply in fields: custom color, glide 0', async () => {
+      const el = $('input');
+      await show(el);
+      chrome.storage.local.set({ colorMode: 'custom', color: 'rgba(0, 128, 0, 0.5)', duration: 0 });
+      el.focus({ preventScroll: true });
+      el.setSelectionRange(2, 2);
+      await settle();
+      el.setSelectionRange(2, 12);
+      await wait(20);
+      dbg().tick(performance.now());
+      const s = dbg().state().segs.find((x) => !x.dying && x.field === 'input');
+      const colors = dbg().bars().map((b) => b.color);
+      chrome.storage.local.set({ colorMode: 'auto', color: 'rgba(124, 92, 255, 0.4)', duration: 150 });
+      el.blur();
+      return [s && s.a === 2 && s.b === 12 && colors.length === 1 && colors[0] === 'rgba(0, 128, 0, 0.5)', `after one frame ${s && s.a}–${s && s.b}; color ${colors[0]}`];
     }],
 
     ['a page selection across fields: Chrome paints their text, no bars over them', async () => {

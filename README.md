@@ -18,6 +18,8 @@ cursor.
 - Arrow keys: it folds into that end.
 - A new selection elsewhere: the old one shrinks toward it while the new one
   grows from where it was started. Text in neither never lights up.
+- Search boxes, text boxes and other fields glide too, scrolling with the
+  field's own text.
 
 The popup looks and works like Smooth Caret's, with "Selection" in its name
 shown highlighted in your color and rounding:
@@ -76,7 +78,7 @@ Selecting text now glides, and the menu opens: the extension's popup, with
 the same settings. It uses Right Option rather than Right Shift so it can
 run next to [Smooth Caret's](https://github.com/dooovid/smooth-caret)
 script, whose menu is on Right Shift. Pasting it again just opens the menu.
-When it leaves a selection to Chrome (in a text field, or where the app
+When it leaves a selection to Chrome (in a password field, or where the app
 recolors selected text), it says why in the console.
 
 The console works too:
@@ -152,11 +154,22 @@ All of it is in `content.js`.
   stacking level. The bars multiply on light text backgrounds and screen on
   dark ones, so text stays readable either way. Under Match page, the page's
   own `::selection` background is used as the color when it sets one.
+- Text inside an `<input>` or `<textarea>` isn't in the page's DOM, so a
+  field's selection is its `selectionStart` and `selectionEnd`, eased the same
+  way. A hidden copy of the field's text with the same text styles and width
+  (the mirror, as in Smooth Caret) says where they fall. The field's own
+  scroll position is read every frame and not eased, and the bars are cut at
+  an input's content box or a textarea's padding box.
 - Chrome's highlight is hidden with a `::selection` rule only while the
-  selection is one this script draws. Chrome keeps drawing in text fields,
-  shadow DOM, CodeMirror/Monaco/Ace, Google Docs, and on pages that recolor
-  selected text (an overlay can't recolor text). The text inside a field
-  that's part of a bigger selection is also left to Chrome.
+  selection is one this script draws. In a field, only that field's (it gets
+  a `smooth-selection-field` attribute, put on only once its text has been
+  measured, so a field this can't measure keeps Chrome's highlight). Chrome
+  keeps drawing in password fields, fields that don't say where their
+  selection is (email, number, date), selections inside shadow DOM (a whole
+  field inside one is drawn), CodeMirror/Monaco/Ace, Google Docs, and on
+  pages that recolor selected text (an overlay can't recolor text). The text
+  inside a field that's part of a bigger page selection is also left to
+  Chrome.
 - Text on screen is measured every frame; the rest of a big selection (Select
   All on a long page) fills in over the next few frames, starting from the
   middle of the screen. Measured rects are cached until something moves:
@@ -170,7 +183,7 @@ All of it is in `content.js`.
 From this folder, `python3 -m http.server 8793`, then:
 
 - `http://localhost:8793/dev/test.html`: cases for every
-  behavior above and a "Run checks" button (30 scripted checks, most
+  behavior above and a "Run checks" button (40 scripted checks, most
   comparing the bars with Chrome's own rects). `?run` runs them on load. `?timer` runs
   frames on a timer, for a hidden tab or browser pane where
   `requestAnimationFrame` barely runs.

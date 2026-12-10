@@ -38,7 +38,8 @@ WORKS WHEREVER YOU READ
 • Articles, documentation, search results, email and chat
 • Lines up exactly with the words, across columns, scrolling panels and wrapped lines
 • Stays readable on light and dark pages alike
-• Input fields, code editors, Google Docs and pages that restyle what you select keep Chrome's own look
+• Search boxes and text boxes glide too
+• Password fields, code editors, Google Docs and pages that restyle what you select keep Chrome's own look
 
 PRIVATE, FREE AND OPEN SOURCE
 Runs entirely in your browser. It collects nothing and sends nothing: no accounts, no analytics, no network requests. The only thing it stores is your settings.

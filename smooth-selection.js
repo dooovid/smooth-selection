@@ -81,10 +81,17 @@
     // two ends is measured with Range rects, merged into one bar per line, and
     // drawn in an overlay that blends with the page.
     //
+    // Text inside an <input> or <textarea> isn't in the page's DOM, so ranges
+    // can't measure it. A field's selection is its selectionStart and
+    // selectionEnd, which ease the same way, and a hidden copy of the field's
+    // text with the same styles (the mirror) says where they fall, as Smooth
+    // Caret does for its caret.
+    //
     // Chrome's own highlight is hidden with a ::selection rule only while the
-    // selection is one this script draws. Text fields, shadow DOM, editors that
-    // draw their own selection, and pages that recolor selected text keep
-    // Chrome's highlight.
+    // selection is one this script draws; in a field, only in that field.
+    // Selections in shadow DOM, editors that draw their own selection, password
+    // fields, fields that don't say where their selection is (email, number),
+    // and pages that recolor selected text keep Chrome's highlight.
     (() => {
       'use strict';
       if (globalThis.__smoothSelectionLoaded) return;
@@ -140,6 +147,26 @@
       const HIDE_CSS = ':not(#\\#):not(#\\#)::selection{background-color:transparent!important}'
         + ':is(input,textarea):not(#\\#):not(#\\#)::selection{background-color:Highlight!important}'
         + `${PAINTED}{visibility:hidden!important}`;
+      // A field whose selection this script draws carries this attribute, which
+      // its own rule hides Chrome's highlight in (see markFields). It's put on
+      // only once the field's text has been measured, so a field this can't
+      // measure keeps Chrome's highlight.
+      const FIELD_ATTR = 'smooth-selection-field';
+      const FIELD_CSS = `[${FIELD_ATTR}]:not(#\\#):not(#\\#)::selection{background-color:transparent!important}`;
+      // Text-layout properties the mirror copies from a field: anything that can
+      // change where a glyph lands or where a line wraps.
+      const MIRROR_PROPS = [
+        'direction', 'unicode-bidi', 'writing-mode',
+        'font-family', 'font-size', 'font-style', 'font-weight', 'font-stretch',
+        'font-variant', 'font-variant-caps', 'font-variant-ligatures', 'font-variant-numeric',
+        'font-variant-east-asian', 'font-variant-alternates', 'font-feature-settings',
+        'font-variation-settings', 'font-kerning', 'font-optical-sizing', 'font-size-adjust',
+        'font-synthesis', 'line-height', 'letter-spacing', 'word-spacing', 'text-transform',
+        'text-indent', 'text-align', 'text-align-last', 'text-justify', 'text-rendering',
+        'tab-size', 'word-break', 'overflow-wrap', 'line-break', 'hyphens',
+        'white-space-collapse', 'text-wrap-mode', 'text-wrap-style', 'text-autospace',
+        'text-spacing-trim',
+      ];
       // Each layer is a 0x0 box at the document's top-left whose bars sit at
       // document coordinates, so the page scrolling carries them with the text.
       const HOST_CSS = [
@@ -181,7 +208,8 @@
       let index = null; // see TextIndex
       // A segment is a highlighted stretch of text: its ends a..b now, heading for
       // ta..tb. Normally there's one. An old one can still be shrinking away
-      // while a new one grows.
+      // while a new one grows. A segment in a text field has `field`, and its
+      // ends count characters of the field's `value` (the text it was made for).
       let segs = [];
       // Layout generation: bumped whenever text may have moved, which makes every
       // cached rect stale. Scrolling the page bumps sgen instead, since the bars
@@ -196,6 +224,14 @@
       let hideStyle = null;
       let hideSheet = null;
       let hideOn = false;
+      let fieldStyle = null;
+      let fieldSheet = null;
+      let shadowFieldSheet = null; // FIELD_CSS for fields in shadow roots
+      const marked = new Set(); // fields carrying FIELD_ATTR
+      let mirrorHost = null;
+      let mirrorEl = null;
+      let mirrorText = null;
+      let mirrorCss = '';
       let observer = null;
       let rafId = 0;
       let last = 0;
@@ -209,6 +245,7 @@
       let measured = 0;
       const probe = document.createRange();
       const mr = document.createRange();
+      const fr = document.createRange(); // over the mirror's text
 
       // ---------- the text, as numbers ----------
 
@@ -500,7 +537,7 @@
         let bg = rgba(getComputedStyle(html).backgroundColor);
         if (bg[3] < 0.5 && document.body) bg = rgba(getComputedStyle(document.body).backgroundColor);
         if (bg[3] < 0.5) bg = /dark/.test(getComputedStyle(html).colorScheme) && matchMedia('(prefers-color-scheme: dark)').matches ? [18, 18, 18, 1] : [255, 255, 255, 1];
-        rootInfo = { g: gen, s: sgen, pinned: false, pos: 'static', block: true, top: false, sc: false, level: 0, opaque: true, bg, clip: null };
+        rootInfo = { g: gen, s: sgen, pinned: false, pos: 'static', block: true, top: false, sc: false, level: 0, flex: false, opaque: true, bg, clip: null };
         return rootInfo;
       }
 
@@ -522,8 +559,12 @@
         const cs = getComputedStyle(el);
         const pos = cs.position;
         const pinned = p.pinned || pos === 'fixed' || pos === 'sticky';
+        // z-index applies to positioned elements, and to flex and grid items
+        // whether they're positioned or not (Amazon's search box is one, at
+        // z-index 198 with everything around it).
+        const z = cs.zIndex !== 'auto' && (pos !== 'static' || p.flex);
         // Roughly: does it start a stacking context of its own.
-        const sc = (pos !== 'static' && cs.zIndex !== 'auto') || pos === 'fixed' || pos === 'sticky'
+        const sc = z || pos === 'fixed' || pos === 'sticky'
           || cs.opacity !== '1' || cs.transform !== 'none' || cs.filter !== 'none'
           || cs.isolation === 'isolate' || cs.mixBlendMode !== 'normal';
         let top = p.top;
@@ -542,15 +583,7 @@
         // close, the background is probably an image, so go by the text alone.
         const dark = Math.abs(fg - under) > 0.2 ? fg > under : fg > 0.45;
 
-        let clip = p.clip;
-        if (pos === 'fixed') {
-          clip = null;
-        } else if (pos === 'absolute') {
-          // Only its containing block and what's above that clip it.
-          let q = up;
-          while (q && !info(q).block) q = parentOf(q);
-          clip = q ? info(q).clip : null;
-        }
+        let clip = clipAbove(pos, up, p);
         const html = document.documentElement;
         if (el !== html && el !== document.body && cs.display !== 'inline' && cs.display !== 'contents'
             && (cs.overflowX !== 'visible' || cs.overflowY !== 'visible')) {
@@ -569,7 +602,9 @@
           block: pos !== 'static' || cs.transform !== 'none',
           top,
           sc: p.sc || sc,
-          level: p.sc ? p.level : sc ? parseInt(cs.zIndex, 10) || 0 : 0,
+          level: p.sc ? p.level : z ? parseInt(cs.zIndex, 10) || 0 : 0,
+          // Whether its children are flex or grid items (see z).
+          flex: cs.display === 'contents' ? p.flex : /flex|grid/.test(cs.display),
           opaque: p.opaque && cs.opacity !== '0',
           shown: p.opaque && cs.opacity !== '0' && cs.visibility === 'visible',
           // Chrome ignores user-select: none in text you can edit. Claude's
@@ -581,6 +616,18 @@
         };
         infos.set(el, v);
         return v;
+      }
+
+      // The box an element's scrolling and clipping ancestors show, in document
+      // coordinates (null for all of it). pos is its position, up its parent and
+      // p the parent's info().
+      function clipAbove(pos, up, p) {
+        if (pos === 'fixed') return null;
+        if (pos !== 'absolute') return p.clip;
+        // Only its containing block and what's above that clip it.
+        let q = up;
+        while (q && !info(q).block) q = parentOf(q);
+        return q ? info(q).clip : null;
       }
 
       function intersect(a, b) {
@@ -601,8 +648,11 @@
         } else {
           const was = hideOn;
           if (was) sheetDisabled(true);
+          const fieldWas = marked.has(el);
+          if (fieldWas) el.removeAttribute(FIELD_ATTR);
           const bg = getComputedStyle(el, '::selection').backgroundColor;
           if (was) sheetDisabled(false);
+          if (fieldWas) el.setAttribute(FIELD_ATTR, '');
           v = rgba(bg)[3] > 0.02 ? bg : null;
         }
         selColors.set(el, v);
@@ -626,7 +676,7 @@
       let selRules = null;
       let selRulesKey = null;
       function selectionRules() {
-        const sheets = [...document.styleSheets, ...document.adoptedStyleSheets].filter((s) => s !== hideSheet);
+        const sheets = [...document.styleSheets, ...document.adoptedStyleSheets].filter((s) => s !== hideSheet && s !== fieldSheet);
         let key = '';
         for (const s of sheets) {
           try {
@@ -750,22 +800,28 @@
 
       // ---------- the hiding rule ----------
 
+      // A stylesheet for the page holding css: a <style>, or a constructed sheet
+      // when the page's CSP forbids inline styles (when this runs as a page
+      // script, not in the extension's world) and leaves the <style> empty. A
+      // constructed sheet isn't inline, so it still applies.
+      function makeSheet(css) {
+        let style = document.createElement('style');
+        style.textContent = css;
+        document.documentElement.append(style);
+        let sheet = style.sheet;
+        if (!sheet || !sheet.cssRules.length) {
+          style.remove();
+          style = null;
+          sheet = new CSSStyleSheet();
+          sheet.replaceSync(css);
+          document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+        }
+        return { style, sheet };
+      }
+
       function ensureSheet() {
         if (hideSheet) return;
-        hideStyle = document.createElement('style');
-        hideStyle.textContent = HIDE_CSS;
-        document.documentElement.append(hideStyle);
-        hideSheet = hideStyle.sheet;
-        // A page whose CSP forbids inline styles (when this runs as a page
-        // script, not in the extension's world) leaves the <style> empty. A
-        // constructed sheet isn't inline, so it still applies.
-        if (!hideSheet || !hideSheet.cssRules.length) {
-          hideStyle.remove();
-          hideStyle = null;
-          hideSheet = new CSSStyleSheet();
-          hideSheet.replaceSync(HIDE_CSS);
-          document.adoptedStyleSheets = [...document.adoptedStyleSheets, hideSheet];
-        }
+        ({ style: hideStyle, sheet: hideSheet } = makeSheet(HIDE_CSS));
         hideSheet.disabled = true;
       }
 
@@ -784,6 +840,34 @@
         if (hideStyle && !hideStyle.isConnected) document.documentElement.append(hideStyle);
         hideOn = on;
         sheetDisabled(!on);
+      }
+
+      // Puts FIELD_ATTR on exactly the fields in `fields`, which hides Chrome's
+      // highlight in them and nowhere else. The page's own ::selection rules
+      // can't reach into a shadow root, and neither can ours, so a field in one
+      // gets the rule in its shadow root.
+      function markFields(fields) {
+        for (const el of marked) {
+          if (fields.has(el)) continue;
+          el.removeAttribute(FIELD_ATTR);
+          marked.delete(el);
+        }
+        for (const el of fields) {
+          if (!fieldSheet) ({ style: fieldStyle, sheet: fieldSheet } = makeSheet(FIELD_CSS));
+          if (fieldStyle && !fieldStyle.isConnected) document.documentElement.append(fieldStyle);
+          const root = el.getRootNode();
+          if (root !== document) {
+            if (!shadowFieldSheet) {
+              shadowFieldSheet = new CSSStyleSheet();
+              shadowFieldSheet.replaceSync(FIELD_CSS);
+            }
+            // Checked every time: a component that re-renders can set its
+            // stylesheets again and drop this one.
+            if (!root.adoptedStyleSheets.includes(shadowFieldSheet)) root.adoptedStyleSheets = [...root.adoptedStyleSheets, shadowFieldSheet];
+          }
+          if (!el.hasAttribute(FIELD_ATTR)) el.setAttribute(FIELD_ATTR, '');
+          marked.add(el);
+        }
       }
 
       // ---------- overlay ----------
@@ -831,7 +915,8 @@
       }
 
       function isOurs(node) {
-        return node === hideStyle || node.localName === 'smooth-selection-layer' || node.localName === 'smooth-selection-menu';
+        return node === hideStyle || node === fieldStyle || node.localName === 'smooth-selection-layer'
+          || node.localName === 'smooth-selection-mirror' || node.localName === 'smooth-selection-menu';
       }
 
       // Inside a page's own painted selection (PAINTED), which redraws as the
@@ -958,6 +1043,236 @@
         return index.kinds[k] === TEXT ? node.parentElement || node.parentNode.host : node;
       }
 
+      // ---------- text fields ----------
+
+      // Why a selection in this focused field is Chrome's to draw, in words for
+      // the console (see tell()), or '' when it isn't.
+      function fieldReason(el) {
+        if (el.localName === 'input' && el.type === 'password') return 'it is in a password field';
+        // Email, number and date fields don't say where their selection is.
+        if (el.selectionStart == null) return `it is in a field of type "${el.type}", which doesn't say where its selection is`;
+        if ((getComputedStyle(el).getPropertyValue('-webkit-text-security') || 'none') !== 'none') return 'the field hides what is typed in it';
+        if (el.closest(EDITORS)) return 'it is in a code editor that draws its own selection';
+        if (recolors(el)) return 'the page changes the color of selected text there, which an overlay can\'t do';
+        return '';
+      }
+
+      // The focused field when its selection is one this script draws.
+      function drawnField() {
+        const el = textControl() ? deepActive() : null;
+        return el && !fieldReason(el) ? el : null;
+      }
+
+      // A segment whose field's text has changed (or that has left the page):
+      // its numbers count characters that have moved.
+      function staleField(s) {
+        return !s.field.isConnected || s.field.value !== s.value;
+      }
+
+      function ensureMirror() {
+        if (!mirrorHost) {
+          mirrorHost = document.createElement('smooth-selection-mirror');
+          mirrorHost.style.cssText = `${HOST_CSS};visibility:hidden!important`;
+          const shadow = mirrorHost.attachShadow({ mode: 'closed' });
+          mirrorEl = document.createElement('div');
+          mirrorText = document.createTextNode('');
+          mirrorEl.append(mirrorText);
+          shadow.append(mirrorEl);
+        }
+        if (!mirrorHost.isConnected) document.documentElement.append(mirrorHost);
+      }
+
+      function num(v) {
+        return parseFloat(v) || 0;
+      }
+
+      // Chrome keeps every space and newline in a textarea whatever its
+      // white-space says; only whether it wraps carries over. The mirror is a
+      // plain div, so it gets the preserving value with the same wrapping.
+      function textareaWhiteSpace(cs) {
+        const ws = cs.getPropertyValue('white-space');
+        const wrap = cs.getPropertyValue('text-wrap-mode') || (ws === 'nowrap' || ws === 'pre' ? 'nowrap' : 'wrap');
+        if (wrap === 'nowrap') return 'pre';
+        return ws === 'break-spaces' || cs.getPropertyValue('white-space-collapse') === 'break-spaces' ? 'break-spaces' : 'pre-wrap';
+      }
+
+      // Lays `value` out in the mirror the way the field lays out its text, and
+      // returns how mirror coordinates map to document ones (x0, y0 and the
+      // scale), and the box the field shows its text in (clip). The field's own
+      // scroll position goes straight in: it isn't eased, like a scrolling
+      // panel's. Null when the field isn't laid out to measure.
+      function fieldLayout(el, value) {
+        const cs = getComputedStyle(el);
+        if (cs.display === 'none' || !el.offsetWidth || !el.offsetHeight || !/^horizontal/.test(cs.writingMode)) return null;
+        const box = el.getBoundingClientRect();
+        // Transforms around the field scale it.
+        const sx = box.width / el.offsetWidth;
+        const sy = box.height / el.offsetHeight;
+        const isInput = el.localName === 'input';
+        // The padding box. Newer Chrome answers clientLeft and clientWidth on an
+        // <input> for its inner editor (the part that scrolls sideways), so an
+        // input's comes from its borders, which is the same on every version.
+        let cl = el.clientLeft;
+        let ct = el.clientTop;
+        let cw = el.clientWidth;
+        let ch = el.clientHeight;
+        if (isInput) {
+          cl = num(cs.borderLeftWidth);
+          ct = num(cs.borderTopWidth);
+          cw = Math.max(0, el.offsetWidth - cl - num(cs.borderRightWidth));
+          ch = Math.max(0, el.offsetHeight - ct - num(cs.borderBottomWidth));
+        }
+        const pl = num(cs.paddingLeft);
+        const pr = num(cs.paddingRight);
+        const pt = num(cs.paddingTop);
+        const pb = num(cs.paddingBottom);
+        ensureMirror();
+        let css = 'all:initial;display:block;position:absolute;left:0;top:0;visibility:hidden;'
+          + 'pointer-events:none;box-sizing:content-box;margin:0;padding:0;border:0;height:auto;';
+        for (const p of MIRROR_PROPS) {
+          const v = cs.getPropertyValue(p);
+          if (v) css += `${p}:${v};`;
+        }
+        css += `white-space:${isInput ? 'pre' : textareaWhiteSpace(cs)};width:${Math.max(0, cw - pl - pr)}px;`;
+        if (css !== mirrorCss) {
+          mirrorCss = css;
+          mirrorEl.style.cssText = css;
+        }
+        if (mirrorText.data !== value) mirrorText.data = value;
+        const m = mirrorEl.getBoundingClientRect();
+        // An input's one line sits in the middle of its content box.
+        const dy = isInput ? pt + (ch - pt - pb - m.height) / 2 : pt;
+        const left = box.left + scrollX;
+        const top = box.top + scrollY;
+        // Chrome cuts an input's text off at its content box sideways, and a
+        // textarea's at its padding box (scrollbars left out).
+        let clip = {
+          l: left + sx * (cl + (isInput ? pl : 0)),
+          t: top + sy * ct,
+          r: left + sx * (cl + cw - (isInput ? pr : 0)),
+          b: top + sy * (ct + ch),
+        };
+        const up = parentOf(el);
+        const above = clipAbove(cs.position, up, up ? info(up) : root());
+        if (above) clip = intersect(clip, above);
+        return {
+          ml: m.left,
+          mt: m.top,
+          x0: left + sx * (cl + pl - el.scrollLeft),
+          y0: top + sy * (ct + dy - el.scrollTop),
+          sx,
+          sy,
+          clip,
+          // Where the field is, for probe().
+          at: `${box.left},${box.top},${box.width},${box.height},${el.scrollLeft},${el.scrollTop},${scrollX},${scrollY}`,
+        };
+      }
+
+      // Characters [x, y) of the text last laid out in the mirror, as rects in
+      // document coordinates, pushed onto out as l, t, r, b.
+      function fieldRects(F, x, y, out) {
+        const n = mirrorText.length;
+        fr.setStart(mirrorText, Math.min(Math.max(x, 0), n));
+        fr.setEnd(mirrorText, Math.min(Math.max(y, 0), n));
+        for (const r of fr.getClientRects()) {
+          if (r.width > 0.5 && r.height > 0.5) {
+            out.push(F.x0 + F.sx * (r.left - F.ml), F.y0 + F.sy * (r.top - F.mt), F.x0 + F.sx * (r.right - F.ml), F.y0 + F.sy * (r.bottom - F.mt));
+          }
+        }
+      }
+
+      // The segments in text fields, into groups as collect() makes them. Then
+      // Chrome's highlight is hidden in each field whose text was measured, and
+      // in the focused field (if its selection is one this draws), so a new
+      // selection there doesn't flash Chrome's highlight before the first frame.
+      function collectFields(groups) {
+        const shown = new Set();
+        const ch = [];
+        const r = [];
+        for (const seg of segs) {
+          const el = seg.field;
+          if (!el || staleField(seg)) continue;
+          const inf = info(el);
+          const F = inf.shown ? fieldLayout(el, seg.value) : null;
+          if (!F) continue;
+          shown.add(el);
+          seg.at = F.at;
+          const ia = Math.floor(seg.a + 1e-6);
+          const ib = Math.ceil(seg.b - 1e-6);
+          if (seg.b - seg.a < 0.01 || ib <= ia) continue;
+          r.length = 0;
+          fieldRects(F, ia, ib, r);
+          const m = (x, y, out) => fieldRects(F, x, y, out);
+          if (seg.a - ia > 0.01) trimStart(m, ia, seg.a - ia, r, ch);
+          if (ib - seg.b > 0.01) trimEnd(m, ib, ib - seg.b, r, ch);
+          const color = colorOf(seg);
+          const key = `${inf.top ? 't' : inf.level}|${inf.dark}|${color}`;
+          let g = groups.get(key);
+          for (let i = 0; i < r.length; i += 4) {
+            const l = Math.max(r[i], F.clip.l);
+            const t = Math.max(r[i + 1], F.clip.t);
+            const rr = Math.min(r[i + 2], F.clip.r);
+            const b = Math.min(r[i + 3], F.clip.b);
+            if (rr - l < 0.5 || b - t < 0.5) continue;
+            if (!g) {
+              g = { level: inf.level, top: inf.top, dark: inf.dark, color, rects: [] };
+              groups.set(key, g);
+            }
+            g.rects.push(l, t, rr, b);
+          }
+        }
+        const focus = isOn() ? drawnField() : null;
+        if (focus && !shown.has(focus) && info(focus).shown && fieldLayout(focus, focus.value)) shown.add(focus);
+        if (!shown.size && mirrorText && mirrorText.data) mirrorText.data = ''; // no field's text kept around
+        markFields(shown);
+      }
+
+      // Works out where the segments in a focused field are headed, from its
+      // selection as it is now (see update()).
+      function updateField(el, snap) {
+        // Text that changed under a segment can't glide: its numbers now count
+        // other characters. Those go at once.
+        const n = segs.length;
+        segs = segs.filter((s) => !s.field || !staleField(s));
+        if (segs.length !== n) kick();
+        // Segments in other fields wind back.
+        collapse(null, (s) => s.field && s.field !== el);
+        const why = fieldReason(el);
+        if (why) {
+          tell(why);
+          collapse(null, (s) => s.field === el);
+          return;
+        }
+        const from = el.selectionStart;
+        const to = el.selectionEnd;
+        if (from === to) {
+          collapse(from, (s) => s.field === el);
+          return;
+        }
+        let seg = segs.find((s) => s.field === el && !s.dying && s.a <= to && s.b >= from)
+          || segs.find((s) => s.field === el && s.b > s.a && s.a <= to && s.b >= from);
+        // The end the selection was started from. While the mouse is still
+        // dragging, Chrome says the direction is "none": keep the end the drag
+        // started from.
+        const dir = el.selectionDirection;
+        let anchor = dir === 'backward' ? to : from;
+        if (dir === 'none' && seg && !seg.dying && (seg.anchor === from || seg.anchor === to)) anchor = seg.anchor;
+        if (!seg) {
+          seg = { field: el, value: el.value, a: anchor, b: anchor, va: 0, vb: 0 };
+          segs.push(seg);
+        }
+        Object.assign(seg, { anchor, dying: false, own: pageColor(el) });
+        aim(seg, from, to);
+        if (snap) Object.assign(seg, { a: from, b: to, va: 0, vb: 0 });
+        for (const s of segs) {
+          if (s === seg || s.dying || s.field !== el) continue;
+          const p = Math.min(Math.max(anchor, s.a), s.b);
+          aim(s, p, p);
+          s.dying = true;
+        }
+        kick();
+      }
+
       // ---------- drawing ----------
 
       // The rects of every segment, grouped by layer and color, for what's on
@@ -982,7 +1297,7 @@
         if (center == null || center < index.lo || center > index.hi) center = middleOfScreen();
 
         for (const seg of segs) {
-          if (seg.b - seg.a < 0.01) continue;
+          if (seg.field || seg.b - seg.a < 0.01) continue;
           const ia = Math.floor(seg.a + 1e-6);
           const ib = Math.ceil(seg.b - 1e-6);
           if (ib <= ia) continue;
@@ -1023,8 +1338,9 @@
             // Ends partway through a character: part of its width.
             if (index.kinds[k] === TEXT && (k === ka || k === kb)) {
               r = r.slice();
-              if (k === ka && seg.a - ia > 0.01) trimStart(k, ia, seg.a - ia, r, ch);
-              if (k === kb && ib - seg.b > 0.01) trimEnd(k, ib, ib - seg.b, r, ch);
+              const m = (x, y, out) => measure(k, x, y, out);
+              if (k === ka && seg.a - ia > 0.01) trimStart(m, ia, seg.a - ia, r, ch);
+              if (k === kb && ib - seg.b > 0.01) trimEnd(m, ib, ib - seg.b, r, ch);
             }
             const key = `${inf.top ? 't' : inf.level}|${inf.dark}|${color}`;
             let g = groups.get(key);
@@ -1084,10 +1400,11 @@
         return p ? index.toIndex(p.node, p.offset) : null;
       }
 
-      // The rect holding character i starts `f` of a character later.
-      function trimStart(k, i, f, r, ch) {
+      // The rect holding character i starts `f` of a character later. m(x, y,
+      // out) measures characters [x, y) the way r was measured.
+      function trimStart(m, i, f, r, ch) {
         ch.length = 0;
-        measure(k, i, i + 1, ch);
+        m(i, i + 1, ch);
         if (!ch.length) return;
         const [cl, ct, cr] = ch;
         const w = cr - cl;
@@ -1100,9 +1417,9 @@
       }
 
       // The rect holding character i - 1 ends `f` of a character sooner.
-      function trimEnd(k, i, f, r, ch) {
+      function trimEnd(m, i, f, r, ch) {
         ch.length = 0;
-        measure(k, i - 1, i, ch);
+        m(i - 1, i, ch);
         if (!ch.length) return;
         const [cl, ct, cr] = ch;
         const w = cr - cl;
@@ -1177,7 +1494,7 @@
       function draw() {
         const groups = new Map();
         let incomplete = false;
-        if (index && segs.length) {
+        if (index && segs.some((s) => !s.field)) {
           // Bring layout up to date first, so a pending restyle doesn't eat the
           // measuring budget.
           document.documentElement.getBoundingClientRect();
@@ -1186,6 +1503,7 @@
           measured = 0;
           incomplete = collect(groups);
         }
+        collectFields(groups);
         const list = [...groups.values()];
         for (const g of list) g.lines = toLines(g.rects);
         paint(list);
@@ -1209,6 +1527,9 @@
             // selection as it is now, with nothing in flight.
             dropIndex();
             update(true);
+          } else if (segs.some((s) => s.field && !s.dying && staleField(s))) {
+            // The same, in a text field.
+            update(true);
           }
           const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
           last = now;
@@ -1218,9 +1539,9 @@
             if (glide(s, 'a', dur, dt)) moving = true;
             if (glide(s, 'b', dur, dt)) moving = true;
           }
-          segs = segs.filter((s) => !(s.dying && s.b - s.a < 0.01));
+          segs = segs.filter((s) => !(s.dying && s.b - s.a < 0.01) && !(s.field && staleField(s)));
           const incomplete = draw();
-          if (!segs.length) dropIndex();
+          if (index && !segs.some((s) => !s.field)) dropIndex();
           // In rainbow mode the color keeps turning while anything is drawn.
           if ((moving || incomplete || cycling()) && !paused) rafId = requestAnimationFrame(frame);
           else scheduleProbe();
@@ -1348,11 +1669,21 @@
       function scheduleProbe() {
         clearTimeout(probeTimer);
         probeTimer = 0;
-        if (!sample.length || paused) return;
+        if ((!sample.length && !segs.some((s) => s.field)) || paused) return;
         probeTimer = setTimeout(() => {
           probeTimer = 0;
-          if (!index || rafId) return;
+          if (rafId) return;
+          // A field that moved or scrolled with no event to say so.
+          for (const s of segs) {
+            if (!s.field || !s.at) continue;
+            const F = fieldLayout(s.field, s.value);
+            if (!F || F.at !== s.at) {
+              invalidate();
+              return;
+            }
+          }
           for (const p of sample) {
+            if (!index) break;
             if (index.nodes[p.k] !== p.node) continue;
             const r = [];
             measure(p.k, index.starts[p.k], index.starts[p.k] + index.lens[p.k], r);
@@ -1401,7 +1732,7 @@
 
       function dropIndex() {
         index = null;
-        segs = [];
+        segs = segs.filter((s) => s.field);
         center = null;
         sample = [];
         observe(false);
@@ -1416,12 +1747,18 @@
         }
         const sel = getSelection();
         if (textControl()) {
-          // The selection is in a text field, where Chrome draws it.
-          tell('it is in a text field');
+          // Focus is in a field you type in. The page's selection is a caret
+          // there, and the field keeps a selection of its own, which
+          // updateField() draws, or leaves to Chrome. The rule for the page's
+          // text is off: a field it reaches gets Chrome's highlight back, so
+          // only FIELD_ATTR hides it.
           collapse(null);
           setHide(false);
+          updateField(deepActive(), snap);
           return;
         }
+        // Focus left the field: its highlight winds back.
+        collapse(null, (s) => s.field);
         if (!sel || !sel.rangeCount || sel.isCollapsed) {
           // Nothing selected. A caret, or a click inside the highlight (see
           // clickPoint()), inside a segment makes both its ends close in on that
@@ -1461,8 +1798,8 @@
 
         // Reuse a segment that touches the new selection, so it turns into it
         // without sweeping over text that's in neither.
-        let seg = segs.find((s) => !s.dying && s.a <= to && s.b >= from)
-          || segs.find((s) => s.b > s.a && s.a <= to && s.b >= from);
+        let seg = segs.find((s) => !s.field && !s.dying && s.a <= to && s.b >= from)
+          || segs.find((s) => !s.field && s.b > s.a && s.a <= to && s.b >= from);
         if (!seg) {
           seg = { a: anchor, b: anchor, va: 0, vb: 0 };
           segs.push(seg);
@@ -1473,7 +1810,7 @@
           Object.assign(seg, { a: from, b: to, va: 0, vb: 0 });
         }
         for (const s of segs) {
-          if (s === seg || s.dying) continue;
+          if (s === seg || s.dying || s.field) continue;
           // Shrink toward the new selection.
           const p = Math.min(Math.max(anchor, s.a), s.b);
           aim(s, p, p);
@@ -1493,9 +1830,12 @@
         kick();
       }
 
-      function collapse(c) {
+      // Ends the segments `which` picks (those in the page's text, unless told
+      // otherwise). A point c inside one makes both its ends close in on it;
+      // otherwise it winds back to where it was started.
+      function collapse(c, which = (s) => !s.field) {
         for (const s of segs) {
-          if (s.dying) continue;
+          if (s.dying || !which(s)) continue;
           const p = c != null && c >= s.a && c <= s.b ? c : s.anchor;
           aim(s, p, p);
           s.dying = true;
@@ -1520,7 +1860,7 @@
               // A class or style change on the selected text or around it. Pages
               // that animate other elements this way would otherwise redraw every
               // frame; changes elsewhere that move the text are caught by probe().
-              if (inPainted(r.target)) continue;
+              if (inPainted(r.target) || r.attributeName === FIELD_ATTR) continue;
               if (r.type === 'attributes') {
                 if (!moved && index.span.intersectsNode(r.target)) moved = true;
                 continue;
@@ -1539,6 +1879,8 @@
         segs = [];
         dropIndex();
         paint([]);
+        markFields(new Set());
+        if (mirrorText) mirrorText.data = '';
         setHide(false);
         clearTimeout(probeTimer);
         probeTimer = 0;
@@ -1612,10 +1954,20 @@
       // editors and on pages that recolor selected text, ours everywhere else.
       addEventListener('pointerdown', (e) => {
         lastDown = { x: e.clientX, y: e.clientY, t: performance.now() };
-        if (isOn() && !segs.some((s) => !s.dying)) setHide(!nativeAt(e.composedPath()[0]));
+        if (isOn() && !segs.some((s) => !s.dying && !s.field)) setHide(!nativeAt(e.composedPath()[0]));
       }, true);
       addEventListener('focusin', () => {
-        if (isOn() && textControl()) setHide(false);
+        if (!isOn() || !textControl()) return;
+        setHide(false);
+        // Hide Chrome's highlight in the field before a selection there paints
+        // (see collectFields).
+        kick();
+      }, true);
+      // A field losing focus keeps its selection and says nothing, but Chrome
+      // stops drawing it, so its highlight winds back. Focus has moved on once
+      // this task is over.
+      addEventListener('focusout', () => {
+        if (segs.some((s) => s.field && !s.dying)) setTimeout(() => update(false));
       }, true);
       addEventListener('scroll', (e) => {
         if (!segs.length) return;
@@ -1692,7 +2044,7 @@
           state() {
             return {
               hide: hideOn,
-              segs: segs.map((s) => ({ ...s })),
+              segs: segs.map((s) => ({ ...s, field: s.field && (s.field.id || s.field.localName) })),
               index: index && { size: index.size, lo: index.lo, hi: index.hi, dirty: index.dirty },
               gen,
               sgen,
@@ -1713,6 +2065,10 @@
               connected: n.isConnected,
               rects: index.cache[k] ? index.cache[k].r.length / 4 : null,
             }));
+          },
+          // The fields Chrome's highlight is hidden in.
+          marked() {
+            return [...marked].map((el) => el.id || el.localName);
           },
           invalidate,
           replay,
