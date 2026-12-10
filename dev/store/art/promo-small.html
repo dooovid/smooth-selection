@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Small promo tile</title>
+<link rel="stylesheet" href="art.css">
+<style>
+  .promo { width: 440px; height: 280px; }
+  /* Highlighted lines, huge and faint, filling in reading order. */
+  .lines { position: absolute; inset: 0; opacity: .12; }
+  .lines i { position: absolute; }
+  .lines i { display: block; height: 56px; border-radius: 14px; background: #fff; }
+  .mark { position: absolute; left: 50%; top: 50%; display: flex; align-items: center; gap: 18px; transform: translate(-50%, -50%); }
+  .mark img { width: 84px; height: 84px; border-radius: 11px; box-shadow: 0 14px 34px rgba(36, 16, 120, .45); }
+  .mark b { color: #fff; font-size: 38px; font-weight: 740; letter-spacing: -.03em; line-height: 1.08; white-space: nowrap; }
+  .mark b span { margin: 0 -4px; padding: 0 5px; border-radius: 8px; background: rgba(255, 255, 255, .26); }
+</style>
+</head>
+<body>
+<div class="promo">
+  <div class="lines" aria-hidden="true"><i style="left: 190px; top: -26px; width: 300px"></i><i style="left: -40px; top: 250px; width: 260px"></i></div>
+  <div class="mark"><img src="../../icon.svg" alt=""><b>Smooth<br><span>Selection</span></b></div>
+</div>
+</body>
+</html>

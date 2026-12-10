@@ -2,7 +2,11 @@
 
 A Chrome extension that draws the text-selection highlight itself, so it
 glides instead of jumping: a selection that grows over several lines fills
-them in reading order, one that shrinks clears them the same way.
+them in reading order, one that shrinks clears them the same way. From the
+maker of [Smooth Caret](https://github.com/dooovid/smooth-caret), the smooth
+typing cursor.
+
+![Smooth Selection](dev/store/screenshot-1.png)
 
 - Click inside a highlight: both ends close in on the click.
 - Click outside it: it winds back to where it was started.
@@ -27,8 +31,9 @@ Each change shows at once on the try-it text at the top: a motion change
 plays its highlight again, and with nothing selected there it selects the
 first sentence to show the change on.
 
-## Load it
+## Install
 
+From the Chrome Web Store (link to come once it's listed), or from source:
 `chrome://extensions` → Developer mode → Load unpacked → pick this folder.
 
 After changing `content.js` (or pulling a change), press the reload arrow on
@@ -36,9 +41,6 @@ the extension's card, then reload the page. Reloading only the page keeps
 the content script Chrome read when the extension was loaded. The popup is
 read from disk each time it opens, so it can look up to date while pages
 still run the old script.
-
-The folder is self-contained (nothing outside it is used), so it can be moved
-to its own repo as is.
 
 ## How it works
 
@@ -67,17 +69,24 @@ All of it is in `content.js`.
 
 ## Testing
 
-From the repo root, `python3 -m http.server 8793`, then:
+From this folder, `python3 -m http.server 8793`, then:
 
-- `http://localhost:8793/smooth-selection/dev/test.html`: cases for every
+- `http://localhost:8793/dev/test.html`: cases for every
   behavior above and a "Run checks" button (30 scripted checks, most
   comparing the bars with Chrome's own rects). `?run` runs them on load. `?timer` runs
   frames on a timer, for a hidden tab or browser pane where
   `requestAnimationFrame` barely runs.
-- `http://localhost:8793/smooth-selection/dev/popup.html`: the popup outside
-  the extension.
+- `http://localhost:8793/dev/popup.html`: the popup outside the extension.
 
-`dev/render-icons.sh` renders `dev/icon.svg` into `icons/` with headless Chrome.
+## Releasing
+
+- `dev/render-icons.sh` renders the logo, `dev/icon.svg`, into `icons/` with
+  headless Chrome.
+- `node dev/store/art/render.mjs` renders the store screenshots and promo
+  tiles into `dev/store/` from the pages in `dev/store/art/`. The popup in
+  them is the real one, so re-run it after changing the popup.
+- `dev/package.sh` zips the extension into `dev/store/` for upload.
+- `dev/store/LISTING.md` has every field the Web Store dashboard asks for.
 
 ## Known gaps
 
@@ -97,7 +106,7 @@ From the repo root, `python3 -m http.server 8793`, then:
   pages and up to ~35ms on huge ones.
 - Vertical writing modes aren't tested.
 
-## Folding it into Smooth Caret later
+## Folding it into Smooth Caret
 
 `content.js` is one IIFE with its own guard, test flag and debug hooks
 (`__SMOOTHSELECTION_TEST__`, `__smoothSelectionDebug`), so it can be added to
@@ -107,3 +116,12 @@ the same keys as Smooth Caret's (`enabled`, `disabledSites`, `duration`,
 `selectionEnabled`. The popup's controls are a copy of Smooth Caret's
 `extension/ui.js`, cut down; there they'd be a third tab or a section of the
 existing ones.
+
+## Privacy
+
+It runs entirely in the browser, stores only its settings and sends nothing
+anywhere. See [PRIVACY.md](PRIVACY.md).
+
+## License
+
+[GPL-3.0](LICENSE), like Smooth Caret.

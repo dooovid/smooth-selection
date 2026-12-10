@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Smooth Selection",
-  "version": "0.4.2",
-  "description": "Text selection that glides: the highlight eases from line to line instead of jumping.",
+  "name": "Smooth Selection – Animated Text Highlight & Selection Color",
+  "version": "1.0.0",
+  "description": "Text selection that glides: the highlight eases from word to word and line to line. Set its speed, easing, rounding and color.",
   "permissions": ["storage", "activeTab"],
   "action": {
     "default_title": "Smooth Selection",

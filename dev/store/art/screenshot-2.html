@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Screenshot 2</title>
+<link rel="stylesheet" href="art.css">
+<script src="art.js"></script>
+<style>
+  .stage { width: 1280px; height: 800px; }
+  .brand { position: absolute; left: 80px; top: 72px; }
+  h1 { position: absolute; left: 80px; top: 168px; }
+  .sub { position: absolute; left: 80px; top: 334px; }
+  .grid { position: absolute; left: 80px; top: 452px; display: grid; grid-template-columns: 300px 300px; gap: 20px; }
+  .card { position: relative; height: 136px; padding: 16px 18px; border: 1px solid #2c2c2c; border-radius: 14px; background: rgba(26, 26, 26, .85); }
+  .card b { display: block; font-size: 17px; font-weight: 650; }
+  .card span { display: block; margin-top: 3px; color: var(--muted); font-size: 14px; }
+  .track { position: absolute; left: 18px; right: 18px; bottom: 16px; height: 34px; }
+  .bar { position: absolute; top: 0; height: 34px; border-radius: 4px; background: var(--hl); mix-blend-mode: screen; }
+  .tick { position: absolute; top: 0; width: 2px; height: 34px; border-radius: 1px; background: #c3b4ff; }
+  .goal { position: absolute; top: -5px; bottom: -5px; width: 0; border-left: 1px dashed #6a6a6a; }
+  .popup { left: 800px; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="brand"><img src="../../icon.svg" alt="">Smooth Selection</div>
+  <h1>Pick how<br>it moves.</h1>
+  <p class="sub">Glide time, easing and rounding,<br>all live as you select.</p>
+  <div class="grid">
+    <div class="card" data-easing="ease-out"><b>Ease Out</b><span>Starts fast, settles gently</span><div class="track"></div></div>
+    <div class="card" data-easing="ease-in-out"><b>Ease In &amp; Out</b><span>Speeds up, then slows down</span><div class="track"></div></div>
+    <div class="card" data-easing="spring"><b>Spring</b><span>Overshoots a little, then settles</span><div class="track"></div></div>
+    <div class="card" data-easing="linear"><b>Linear</b><span>The same speed all the way</span><div class="track"></div></div>
+  </div>
+  <div class="popup" id="popup"><iframe src="popup-frame.html?tab=motion&s=%7B%22easing%22%3A%22spring%22%7D&click=%23easing%20.drop_down_main"></iframe></div>
+</div>
+<script>
+  // Each card: a highlight growing over one glide with that easing, its end
+  // drawn at every 60fps frame, from the same curves as content.js.
+  for (const card of document.querySelectorAll('.card')) {
+    const track = card.querySelector('.track');
+    const dist = track.clientWidth - 30;
+    const xs = frames(card.dataset.easing, 250, dist, 40);
+    const last = xs.findLastIndex((x) => Math.abs(dist - x) >= 1) + 1;
+    const shown = xs.slice(1, last + 1);
+    const add = (cls, style) => {
+      const el = document.createElement('i');
+      el.className = cls;
+      Object.assign(el.style, style);
+      track.append(el);
+    };
+    add('bar', { left: '0px', width: `${dist}px` });
+    add('goal', { left: `${dist}px` });
+    shown.forEach((x, i) => {
+      const t = i / (shown.length - 1);
+      add('tick', { left: `${x - 1}px`, opacity: i === shown.length - 1 ? 1 : 0.12 + 0.5 * t });
+    });
+  }
+  fitPopup(document.getElementById('popup'), 1.3, 800);
+</script>
+</body>
+</html>

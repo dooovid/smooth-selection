@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Popup</title>
+<script>
+  // The real popup.html with chrome.* stubbed, for the store images.
+  // Settings come from the query string: ?tab=color&s={"colorMode":"custom"}.
+  // ?click=<selector> clicks that control once the popup has opened, and
+  // ?select selects the try-it text's first sentence.
+  // Needs Chrome's --allow-file-access-from-files to read the popup over file://.
+  window.__SMOOTHSELECTION_TEST__ = true;
+  const q = new URLSearchParams(location.search);
+  addEventListener('load', () => {
+    setTimeout(() => {
+      if (q.get('click')) document.querySelector(q.get('click')).click();
+      if (q.has('select')) {
+        const text = document.getElementById('try').firstChild;
+        const r = document.createRange();
+        r.setStart(text, text.data.search(/\S/));
+        r.setEnd(text, text.data.indexOf('.') + 1);
+        getSelection().removeAllRanges();
+        getSelection().addRange(r);
+      }
+    }, 200);
+  });
+  const store = JSON.parse(q.get('s') || '{}');
+  localStorage.setItem('smoothSelection.tab', q.get('tab') || 'motion');
+  window.chrome = {
+    storage: {
+      local: { get: (defaults, cb) => cb({ ...defaults, ...store }), set() {} },
+      onChanged: { addListener() {} },
+    },
+    tabs: { query: (_, cb) => cb([{ url: `https://${q.get('site') || 'en.wikipedia.org'}/` }]) },
+  };
+  const xhr = new XMLHttpRequest();
+  xhr.open('GET', '../../../popup.html', false);
+  xhr.send();
+  document.write(xhr.responseText.replace('<head>', '<head><base href="../../../">'));
+</script>
+</head>
+</html>

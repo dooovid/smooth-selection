@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Marquee promo tile</title>
+<link rel="stylesheet" href="art.css">
+<script src="art.js"></script>
+<style>
+  .promo { width: 1400px; height: 560px; }
+  .mark { position: absolute; left: 110px; top: 50%; transform: translateY(-50%); }
+  .mark img { display: block; width: 96px; height: 96px; margin-bottom: 30px; border-radius: 12px; box-shadow: 0 16px 40px rgba(36, 16, 120, .45); }
+  .mark b { display: block; color: #fff; font-size: 62px; font-weight: 740; letter-spacing: -.035em; line-height: 1; }
+  .mark span { display: block; margin-top: 16px; color: rgba(255, 255, 255, .82); font-size: 30px; font-weight: 500; letter-spacing: -.01em; }
+  .page { position: absolute; border-radius: 22px; box-shadow: 0 30px 70px rgba(30, 10, 110, .4); }
+  #back { left: 860px; top: 74px; width: 440px; font-size: 24px; opacity: .6; }
+  #front { left: 720px; top: 232px; width: 600px; font-size: 32px; }
+</style>
+</head>
+<body>
+<div class="promo">
+  <div class="mark"><img src="../../icon.svg" alt=""><b>Smooth Selection</b><span>A highlight that glides.</span></div>
+  <div class="page" id="back"><span data-text>Words light up in the order you read them.</span></div>
+  <div class="page" id="front"><span data-text>Select a sentence and watch the highlight ease into place.</span></div>
+</div>
+<script>
+  const back = document.getElementById('back');
+  highlight(back, 0, back.textContent.indexOf(' in the'), { color: 'rgba(111, 89, 244, .38)', target: false, ibeam: false });
+  const front = document.getElementById('front');
+  highlight(front, front.textContent.indexOf('Select'), front.textContent.length, { color: 'rgba(111, 89, 244, .38)', progress: 0.74, radius: 5 });
+</script>
+</body>
+</html>
