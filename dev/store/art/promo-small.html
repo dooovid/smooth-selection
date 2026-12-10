@@ -6,10 +6,9 @@
 <link rel="stylesheet" href="art.css">
 <style>
   .promo { width: 440px; height: 280px; }
-  /* Highlighted lines, huge and faint, filling in reading order. */
-  .lines { position: absolute; inset: 0; opacity: .12; }
-  .lines i { position: absolute; }
-  .lines i { display: block; height: 56px; border-radius: 14px; background: #fff; }
+  /* The logo's three lines of highlight, huge and faint, the way Smooth
+     Caret's tile shows its caret bars. */
+  .lines { position: absolute; right: -86px; top: -34px; height: 350px; opacity: .16; }
   .mark { position: absolute; left: 50%; top: 50%; display: flex; align-items: center; gap: 18px; transform: translate(-50%, -50%); }
   .mark img { width: 84px; height: 84px; border-radius: 11px; box-shadow: 0 14px 34px rgba(36, 16, 120, .45); }
   .mark b { color: #fff; font-size: 38px; font-weight: 740; letter-spacing: -.03em; line-height: 1.08; white-space: nowrap; }
@@ -18,7 +17,13 @@
 </head>
 <body>
 <div class="promo">
-  <div class="lines" aria-hidden="true"><i style="left: 190px; top: -26px; width: 300px"></i><i style="left: -40px; top: 250px; width: 260px"></i></div>
+  <svg class="lines" viewBox="28 34 146 132" aria-hidden="true">
+    <g fill="#fff">
+      <rect width="68" height="36" transform="matrix(1 0 -.173648 .984808 101.766 38.942)" fill-opacity=".25"/>
+      <rect width="118" height="36" transform="matrix(1 0 -.173648 .984808 44.126 82.273)" fill-opacity=".5"/>
+      <rect width="66" height="36" transform="matrix(1 0 -.173648 .984808 36.485 125.605)"/>
+    </g>
+  </svg>
   <div class="mark"><img src="../../icon.svg" alt=""><b>Smooth<br><span>Selection</span></b></div>
 </div>
 </body>
