@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Smooth Selection – Animated Text Highlight & Selection Color",
+  "name": "Smooth Selection – Smooth Highlight & Custom Text Highlight Color",
   "version": "1.0.0",
-  "description": "Text selection that glides: the highlight eases from word to word and line to line. Set its speed, easing, rounding and color.",
+  "description": "A smooth highlight for every website: selected text glides into place instead of jumping. Change its color, rounding and speed.",
   "permissions": ["storage", "activeTab"],
   "action": {
     "default_title": "Smooth Selection",

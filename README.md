@@ -1,12 +1,16 @@
-# Smooth Selection
+# Smooth Selection: a smooth text highlight for Chrome
 
-A Chrome extension that draws the text-selection highlight itself, so it
-glides instead of jumping: a selection that grows over several lines fills
-them in reading order, one that shrinks clears them the same way. From the
-maker of [Smooth Caret](https://github.com/dooovid/smooth-caret), the smooth
-typing cursor.
+Smooth Selection is a free, open-source Chrome extension that gives every
+website a smooth highlight: when you select text, the highlight glides into
+place instead of jumping, filling each line in reading order. It also lets
+you change the text highlight color, which Chrome has no setting for: any
+color and opacity, rounded corners, or a rainbow. From the maker of
+[Smooth Caret](https://github.com/dooovid/smooth-caret), the smooth typing
+cursor.
 
-![Smooth Selection](dev/store/screenshot-1.png)
+![Smooth Selection: a highlight gliding across lines of text, next to its settings popup](dev/store/screenshot-1.png)
+
+## What it does
 
 - Click inside a highlight: both ends close in on the click.
 - Click outside it: it winds back to where it was started.
@@ -116,6 +120,21 @@ the same keys as Smooth Caret's (`enabled`, `disabledSites`, `duration`,
 `selectionEnabled`. The popup's controls are a copy of Smooth Caret's
 `extension/ui.js`, cut down; there they'd be a third tab or a section of the
 existing ones.
+
+## FAQ
+
+**How do I change the highlight color in Chrome?** Chrome has no setting for
+it. Install Smooth Selection, click its toolbar icon, open the Color tab and
+pick a color. It applies right away in every open tab, and Match page puts
+each site's own selection color back.
+
+**Can I keep a custom selection color without the animation?** Yes: set
+Glide to 0 ms.
+
+**Does it work in Edge, Brave and other Chromium browsers?** It's a standard
+Manifest V3 extension, so it should; it's tested in Chrome and Brave.
+
+**Does it send any data?** No. See below.
 
 ## Privacy
 

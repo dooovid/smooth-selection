@@ -10,42 +10,47 @@ Upload `dev/store/smooth-selection-<version>.zip`, made by `dev/package.sh`.
 
 **Title** and **summary** come from `manifest.json` and can't be edited in the dashboard:
 
-- Title: `Smooth Selection – Animated Text Highlight & Selection Color`
-- Summary: `Text selection that glides: the highlight eases from word to word and line to line. Set its speed, easing, rounding and color.`
+- Title: `Smooth Selection – Smooth Highlight & Custom Text Highlight Color`
+- Summary: `A smooth highlight for every website: selected text glides into place instead of jumping. Change its color, rounding and speed.`
 
-Like Smooth Caret's, the title leads with the brand and then the words people search for ("text highlight", "selection color"). The store's keyword-spam rule (Yellow Argon) rejects lists of sites or brands and any keyword repeated more than 5 times, so the description names kinds of pages instead of sites.
+Written for search. Chrome has no setting for the selection color, so people look for one with words like "highlight color", "selection color" and "custom highlight" (the names of the extensions that already do it: Custom Selection, Selection Colors, Custom Highlight, Highlight Color). None of them animate, so "smooth highlight" is this one's own term. The title carries both, the summary repeats them in a sentence, and the description opens with them, adds an FAQ in the words people ask in (which search engines and AI assistants quote), and keeps every word to 5 uses or fewer: the store's spam policy flags a keyword repeated more than 5 times. It names kinds of pages, not sites or brands, which the same policy also flags.
 
 **Description**
 
 ```text
-Smooth Selection makes selecting text feel smooth on every website. Instead of snapping into place, the highlight glides after your cursor, fills each line in the order you read it, and folds away just as smoothly.
+Smooth Selection gives every website a smooth highlight. When you select text, the highlight glides into place instead of jumping: it fills each line in reading order, follows your cursor as you drag, and folds away just as smoothly. It also lets you change the selection color, which Chrome itself has no setting for.
 
-HOW IT MOVES
-• Drag across lines and they fill in reading order; drag back and they clear the same way
-• Click inside a highlight and both ends close in on the click
-• Click outside it and it winds back to where you started
+ANIMATED TEXT SELECTION
+• Drag across lines and they fill in the order you read them; drag back and they clear the same way
+• Click inside the selected words and both ends close in on that spot; click outside and it winds back
 • Double-click, triple-click, Shift+arrow keys and Select All glide too
 
-MAKE IT YOURS
-Open the toolbar popup and try every change live on its own text:
-• Glide: how long the highlight takes to arrive, from instant to slow and floaty
+CUSTOM HIGHLIGHT COLOR AND STYLE
+Open the toolbar popup and try every change live on its sample paragraph:
+• Color: any shade and opacity, an eyedropper, or Match page to keep each site's own
+• Rainbow mode: cycles through the hues at the speed you pick
+• Rounding: square corners or soft, rounded ones
+• Glide: how long it takes to arrive, from instant to slow and floaty
 • Easing: Ease Out, Ease In & Out, Spring or Linear
-• Rounding: from square corners to soft, rounded ones
-• Color: any color and opacity, an eyedropper, or Match page to keep each site's own selection color
-• Rainbow: cycles through the hues at the speed you pick
 • Turn it off on one site, or everywhere, with a single switch
 
-STAYS OUT OF THE WAY
-• It asks the browser exactly where the selected text is, so the highlight lines up with it across columns, scrolling panels and wrapped lines.
-• Text stays readable: the highlight blends into light and dark pages alike.
-• Text fields, code editors, Google Docs and pages that restyle selected text keep Chrome's own highlight.
+WORKS WHEREVER YOU READ
+• Articles, documentation, search results, email and chat
+• Lines up exactly with the words, across columns, scrolling panels and wrapped lines
+• Stays readable on light and dark pages alike
+• Input fields, code editors, Google Docs and pages that restyle what you select keep Chrome's own look
 
-PRIVATE
-Smooth Selection runs entirely in your browser. It collects nothing and sends nothing: no accounts, no analytics, no network requests. The only thing it stores is your settings.
+PRIVATE, FREE AND OPEN SOURCE
+Runs entirely in your browser. It collects nothing and sends nothing: no accounts, no analytics, no network requests. The only thing it stores is your settings.
 
-From the maker of Smooth Caret, the smooth typing cursor.
+FAQ
+How do I change the highlight color in Chrome? Install this extension, click its toolbar icon, open the Color tab and pick a shade. It applies right away in every open tab.
+Can I keep the new look but skip the animation? Yes: set Glide to 0 ms.
+Is it free? Yes, with no ads, and its code is public on GitHub.
 
-Open source: https://github.com/dooovid/smooth-selection
+From the maker of Smooth Caret, which does the same for the typing cursor.
+
+Source code: https://github.com/dooovid/smooth-selection
 ```
 
 **Category:** Functionality & UI (under Make Chrome Yours)
