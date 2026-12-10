@@ -1,0 +1,33 @@
+{
+  "manifest_version": 3,
+  "name": "Smooth Selection",
+  "version": "0.1.0",
+  "description": "Text selection that glides: the highlight eases from line to line instead of jumping.",
+  "permissions": ["storage", "activeTab"],
+  "action": {
+    "default_title": "Smooth Selection",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/16.png",
+      "32": "icons/32.png",
+      "48": "icons/48.png",
+      "128": "icons/128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "run_at": "document_idle",
+      "all_frames": true,
+      "match_about_blank": true,
+      "match_origin_as_fallback": true
+    }
+  ]
+}

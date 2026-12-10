@@ -1,0 +1,85 @@
+# Smooth Selection
+
+A Chrome extension that draws the text-selection highlight itself, so it
+glides instead of jumping: a selection that grows over several lines fills
+them in reading order, one that shrinks clears them the same way.
+
+- Click inside a highlight: both ends close in on the click.
+- Click outside it: it winds back to where it was started.
+- Arrow keys: it folds into that end.
+- A new selection elsewhere: the old one shrinks toward it while the new one
+  grows from where it was started. Text in neither never lights up.
+
+The popup has the on/off switch and a per-site switch, like Smooth Caret's.
+
+## Load it
+
+`chrome://extensions` → Developer mode → Load unpacked → pick this folder.
+
+The folder is self-contained (nothing outside it is used), so it can be moved
+to its own repo as is.
+
+## How it works
+
+All of it is in `content.js`.
+
+- The two ends of a selection are character positions in a small index of
+  the text nodes around it. They ease toward their targets (about 95% of the
+  way in 140ms).
+- Every frame the text between them is measured with `Range.getClientRects()`,
+  merged into one bar per line, and drawn in an overlay layer at the text's
+  stacking level. The bars multiply on light text backgrounds and screen on
+  dark ones, so text stays readable either way. The page's own `::selection`
+  background is used as the color when it sets one.
+- Chrome's highlight is hidden with a `::selection` rule only while the
+  selection is one this script draws. Chrome keeps drawing in text fields,
+  shadow DOM, CodeMirror/Monaco/Ace, Google Docs, and on pages that recolor
+  selected text (an overlay can't recolor text). The text inside a field
+  that's part of a bigger selection is also left to Chrome.
+- Text on screen is measured every frame; the rest of a big selection (Select
+  All on a long page) fills in over the next few frames, starting from the
+  middle of the screen. Measured rects are cached until something moves:
+  scrolling, resizing, DOM changes, fonts loading, transitions ending, plus a
+  check every 500ms while a highlight is up.
+- DOM changes inside the selection (typing, a chat re-rendering) rebuild the
+  index from the selection as it is then, so stale text is never painted.
+
+## Testing
+
+From the repo root, `python3 -m http.server 8793`, then:
+
+- `http://localhost:8793/smooth-selection/dev/test.html`: cases for every
+  behavior above and a "Run checks" button (23 scripted checks comparing the
+  bars with Chrome's own rects). `?run` runs them on load. `?timer` runs
+  frames on a timer, for a hidden tab or browser pane where
+  `requestAnimationFrame` barely runs.
+- `http://localhost:8793/smooth-selection/dev/popup.html`: the popup outside
+  the extension.
+
+`dev/render-icons.sh` renders `dev/icon.svg` into `icons/` with headless Chrome.
+
+## Known gaps
+
+- It doesn't look at `prefers-reduced-motion`; neither does Smooth Caret.
+- In a window that isn't focused, Chrome greys its highlight. This one stays
+  blue.
+- In a panel that scrolls on its own, the highlight can trail the text by one
+  frame while the panel scrolls.
+- A page that hides selections with its own `::selection` rule (other than the
+  editors listed above) gets a highlight anyway.
+- Text over a background image is assumed to be on a dark background when it's
+  light and vice versa, which picks the blend. Low-contrast text over an image
+  can get the wrong one.
+- On a page that styles `::selection`, or whose CSS is served from another
+  origin, starting a selection in a new element restyles the whole page once
+  (to read the page's selection color). That's a few milliseconds on most
+  pages and up to ~35ms on huge ones.
+- Vertical writing modes aren't tested.
+
+## Folding it into Smooth Caret later
+
+`content.js` is one IIFE with its own guard, test flag and debug hooks
+(`__SMOOTHSELECTION_TEST__`, `__smoothSelectionDebug`), so it can be added to
+Smooth Caret's manifest as a second content script. Its settings use the same
+keys as Smooth Caret's (`enabled`, `disabledSites`), so rename them there,
+for example to `selectionEnabled`.

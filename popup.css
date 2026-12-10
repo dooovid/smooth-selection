@@ -1,0 +1,91 @@
+/* The look of Smooth Caret's popup (extension/popup.css in this repo), cut
+   down to what this one has: the header switch, the try-it text and the
+   per-site switch. */
+.ui {
+  color-scheme: dark;
+  --bg: #212121;
+  --field: #1a1a1a;
+  --text: #ececec;
+  --muted: #9a9a9a;
+  --line: #303030;
+  --edge: #3d3d3d;
+  --accent: #c695ff;
+  --on: #05df72;
+  --ease: cubic-bezier(.16, 1, .3, 1);
+}
+
+* {
+  box-sizing: border-box;
+  font-family: Inter var, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, Roboto,
+    Helvetica Neue, Arial, Noto Sans, sans-serif, Apple Color Emoji, Segoe UI Emoji, Segoe UI Symbol, Noto Color Emoji;
+}
+
+/* The extension popup's page; Chrome sizes the popup to it. */
+body { width: 300px; margin: 0; background: #212121; }
+
+.ui {
+  width: 300px;
+  padding: 14px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.3;
+  user-select: none;
+}
+
+p, h1 { margin: 0; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.defs { position: absolute; width: 0; height: 0; }
+
+/* Everything except the master switch fades back when it's off. */
+.ui.off footer { opacity: .35; pointer-events: none; }
+footer { transition: opacity .3s; }
+
+/* No transitions while the saved state is applied on open. */
+.ui.opening * { transition: none !important; }
+
+/* ---------- header and try-it text ---------- */
+
+header { display: flex; align-items: center; gap: 9px; margin-bottom: 12px; }
+header img { width: 22px; height: 22px; }
+header h1 { flex: 1; font-size: 16px; font-weight: 650; letter-spacing: -.01em; }
+
+/* Selectable text where the field is in Smooth Caret's popup. content.js runs
+   on this page too, so it shows the highlight as it is on every site. */
+#try {
+  padding: 8px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--field);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+  user-select: text;
+  cursor: text;
+  transition: border-color .25s;
+}
+#try:hover { border-color: #5a5a5a; }
+
+/* ---------- rows ---------- */
+
+.row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 24px; }
+.label { font-weight: 500; }
+
+footer { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+footer[hidden] { display: none; }
+footer .label { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#site_name { color: var(--muted); }
+
+/* ---------- switch ---------- */
+
+.switch_container { display: flex; align-items: center; gap: 8px; min-width: 0; cursor: pointer; }
+.switch_container input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.switch_container input:focus-visible + .switch { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 10px; }
+.switch { flex: none; }
+.switch_bg { fill: #C7C7C7; transition: fill .2s; }
+/* The knob stretches while pressed, then springs across. */
+.switch_knob { transition: x .3s var(--ease), width .3s var(--ease); }
+.switch_container:active .switch_knob { width: 19px; }
+.switch_container input:checked + .switch .switch_bg { fill: var(--on); }
+.switch_container input:checked + .switch .switch_knob { x: 18px; }
+.switch_container:active input:checked + .switch .switch_knob { x: 14px; }

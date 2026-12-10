@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Smooth Selection</title>
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="ui opening">
+  <!-- Paint servers shared by every switch. -->
+  <svg class="defs" aria-hidden="true">
+    <defs>
+      <filter id="knob_shadow" x="-50%" y="-50%" width="200%" height="200%" color-interpolation-filters="sRGB">
+        <feDropShadow dx="0" dy="2.93" stdDeviation="1.47" flood-color="#000" flood-opacity=".25"/>
+      </filter>
+      <linearGradient id="knob_fill" x1="0" y1="0" x2="0" y2="1">
+        <stop stop-color="#fff"/>
+        <stop offset="1" stop-color="#C9C9C9"/>
+      </linearGradient>
+    </defs>
+  </svg>
+
+  <header>
+    <img src="icons/128.png" alt="">
+    <h1>Smooth Selection</h1>
+    <label class="switch_container" title="Turn Smooth Selection on or off">
+      <input type="checkbox" id="enabled" aria-label="Enabled">
+      <svg class="switch" width="35" height="19" viewBox="0 0 35 19" aria-hidden="true">
+        <rect class="switch_bg" width="35" height="19" rx="9.5"/>
+        <rect class="switch_knob" x="2" y="2" width="15" height="15" rx="7.5" fill="url(#knob_fill)" filter="url(#knob_shadow)"/>
+      </svg>
+    </label>
+  </header>
+
+  <p id="try">Select across these lines to feel it glide. Double-click a word, then click inside the highlight to fold it away, or click outside to rewind it.</p>
+
+  <footer id="site_row" hidden>
+    <label class="row switch_container">
+      <p class="label">On <span id="site_name"></span></p>
+      <input type="checkbox" id="site">
+      <svg class="switch" width="35" height="19" viewBox="0 0 35 19" aria-hidden="true">
+        <rect class="switch_bg" width="35" height="19" rx="9.5"/>
+        <rect class="switch_knob" x="2" y="2" width="15" height="15" rx="7.5" fill="url(#knob_fill)" filter="url(#knob_shadow)"/>
+      </svg>
+    </label>
+  </footer>
+  </div>
+
+  <script src="popup.js"></script>
+  <script src="content.js"></script>
+</body>
+</html>

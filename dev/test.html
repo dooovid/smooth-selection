@@ -1,0 +1,653 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Smooth Selection test page</title>
+<script>
+  // Runs ../content.js as a plain page script: test hooks on, chrome.* stubbed.
+  //   ?timer  frames on a 16ms timer instead of requestAnimationFrame, which a
+  //           hidden tab (or a hidden browser pane) slows to a crawl
+  //   ?run    runs the checks once the page has loaded
+  window.__SMOOTHSELECTION_TEST__ = true;
+  const params = new URLSearchParams(location.search);
+  if (params.has('timer')) {
+    window.requestAnimationFrame = (cb) => setTimeout(() => cb(performance.now()), 16);
+    window.cancelAnimationFrame = (id) => clearTimeout(id);
+  }
+  const closedRoots = new WeakMap();
+  const attach = Element.prototype.attachShadow;
+  Element.prototype.attachShadow = function (init) {
+    const root = attach.call(this, init);
+    closedRoots.set(this, root);
+    return root;
+  };
+  const store = {};
+  const listeners = [];
+  window.chrome = {
+    dom: { openOrClosedShadowRoot: (el) => closedRoots.get(el) || el.shadowRoot },
+    storage: {
+      local: {
+        get: (defaults, cb) => cb({ ...defaults, ...store }),
+        set(patch) {
+          const changes = {};
+          for (const [k, v] of Object.entries(patch)) changes[k] = { oldValue: store[k], newValue: v };
+          Object.assign(store, patch);
+          listeners.forEach((fn) => fn(changes, 'local'));
+        },
+      },
+      onChanged: { addListener: (fn) => listeners.push(fn) },
+    },
+  };
+  // A web component with a closed shadow tree holding text.
+  customElements.define('x-badge', class extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: 'closed' }).innerHTML = '<span style="padding:0 4px;border-radius:4px;background:#eef">shadow text</span>';
+    }
+  });
+  // Fresh copy every load; the dev server lets the browser cache it.
+  document.write(`<script src="../content.js?${Date.now()}"><\/script>`);
+</script>
+<style>
+  :root { color-scheme: light; }
+  body { margin: 0; padding: 24px; background: #f4f5f7; font: 15px/1.5 system-ui, sans-serif; color: #1d2330; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .top { display: flex; gap: 8px; align-items: center; margin-bottom: 16px; flex-wrap: wrap; }
+  #out { white-space: pre-wrap; font: 12px/1.45 ui-monospace, monospace; background: #fff; border-radius: 10px; padding: 10px 12px; margin: 0 0 16px; max-height: 320px; overflow: auto; }
+  #out:empty { display: none; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 16px; }
+  .case { background: #fff; border-radius: 10px; padding: 12px; box-shadow: 0 1px 2px #0001; min-width: 0; }
+  .case > b { display: block; font-size: 12px; color: #667; margin-bottom: 8px; font-weight: 600; user-select: none; }
+  .case p { margin: 0 0 8px; }
+
+  #dark { background: #16181d; color: #e6e6e6; }
+  #dark > b { color: #9aa; }
+  #scroller { height: 150px; overflow: auto; border: 1px solid #dde; border-radius: 8px; padding: 0 10px; }
+  #fields input, #fields textarea { width: 100%; box-sizing: border-box; font: inherit; margin-bottom: 8px; }
+  #editable { border: 1px dashed #99a; border-radius: 6px; padding: 6px 8px; outline: none; }
+  #custom p::selection { background: #ffe066; }
+  #inverted p::selection { background: #111; color: #fff; }
+  .cm-editor { font: 13px/1.5 ui-monospace, monospace; background: #fafafa; padding: 8px; border-radius: 6px; }
+  .cm-editor ::selection { background: transparent; }
+  .nosel { user-select: none; color: #a33; }
+  #fixed { position: fixed; right: 16px; bottom: 16px; width: 230px; padding: 10px 12px; border-radius: 10px; background: #fff; box-shadow: 0 4px 16px #0002; font-size: 13px; z-index: 5; }
+  dialog { max-width: 420px; border: 0; border-radius: 12px; padding: 16px 18px; }
+  dialog::backdrop { background: #0005; }
+  #article { max-width: 720px; margin: 32px auto 0; background: #fff; border-radius: 10px; padding: 24px 32px; font: 17px/1.6 Georgia, serif; }
+  #article h2 { font: 600 20px system-ui, sans-serif; }
+</style>
+</head>
+<body>
+<h1>Smooth Selection test page</h1>
+<div class="top">
+  <button id="run">Run checks</button>
+  <button id="all">Select all, timed</button>
+  <label><input type="checkbox" id="on" checked> Enabled</label>
+  <span>Drag across any of this; double-click a word, then click inside or outside the highlight.</span>
+</div>
+<pre id="out"></pre>
+
+<div class="grid">
+  <div class="case" id="plain">
+    <b>Plain paragraphs</b>
+    <p id="p1">Text selection that glides: the highlight eases from line to line instead of jumping, so a selection that grows over several lines fills them in reading order.</p>
+    <p id="p2">This middle paragraph sits between the two others. A new selection below it must never sweep a highlight over it on the way.</p>
+    <p id="p3">The last paragraph: select here after selecting in the first one, and the old highlight should shrink toward this one while the new one grows from where it started.</p>
+  </div>
+
+  <div class="case" id="dark">
+    <b>Dark section</b>
+    <p>Light text on a dark background. Multiplying a light blue over this would vanish, so the bars blend with screen here, which lights up the dark around the letters and leaves the letters themselves alone.</p>
+  </div>
+
+  <div class="case">
+    <b>Scrolling panel</b>
+    <div id="scroller">
+      <p>First message in a panel that scrolls on its own, like a chat app's thread.</p>
+      <p>Second message. Select across a few of these, then scroll the panel with the wheel.</p>
+      <p>Third message. The highlight should stay glued to the text and get cut off at the panel's edges.</p>
+      <p>Fourth message, a little further down, out of view at first.</p>
+      <p>Fifth message, the last one in the panel.</p>
+    </div>
+  </div>
+
+  <div class="case" id="fields">
+    <b>Fields (Chrome draws these)</b>
+    <input id="input" value="Text in an input keeps Chrome's own highlight">
+    <textarea id="textarea" rows="2">Text in a textarea keeps Chrome's own highlight too.</textarea>
+    <div id="editable" contenteditable="true">This div is contenteditable. Its selection is drawn by the extension; typing over it must not leave stale bars behind.</div>
+  </div>
+
+  <div class="case" id="custom">
+    <b>Page's own ::selection colors</b>
+    <p id="yellow">This page colors its selection yellow. The bars use that color.</p>
+    <div id="inverted"><p>This one turns selected text white on black, which an overlay can't do, so Chrome draws it.</p></div>
+  </div>
+
+  <div class="case">
+    <b>Code editor (draws its own selection)</b>
+    <div class="cm-editor"><div class="cm-line">const selection = getSelection();</div><div class="cm-line">// CodeMirror hides Chrome's highlight and draws its own.</div></div>
+  </div>
+
+  <div class="case" id="shadows">
+    <b>Shadow DOM</b>
+    <p id="around">Text before a <x-badge></x-badge> web component and text after it, selected in one go.</p>
+    <div id="open-host"></div>
+  </div>
+
+  <div class="case" id="mixed">
+    <b>Images, links, unselectable and right-to-left text</b>
+    <p id="withimg">An image <img id="img" alt="" width="40" height="20" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='20'%3E%3Crect width='40' height='20' rx='4' fill='%236f59f4'/%3E%3C/svg%3E"> inline, a <a href="#">link</a>, and <span class="nosel">[this bit can't be selected at all]</span> then more text after it.</p>
+    <p id="rtl" dir="rtl" lang="he">טקסט מימין לשמאל שנבחר בגרירה, כדי לבדוק שהסימון מתמלא מהצד הנכון של השורה.</p>
+  </div>
+
+  <div class="case">
+    <b>Dialog</b>
+    <button id="open-dialog">Open a modal dialog</button>
+  </div>
+</div>
+
+<dialog id="dlg">
+  <p id="dlg-text">Text in a modal dialog. Its highlight has to sit in the top layer with the dialog, above the backdrop.</p>
+  <button id="close-dialog">Close</button>
+</dialog>
+
+<div id="fixed">A fixed box. Select this, then scroll the page: the highlight stays with it.</div>
+
+<article id="article"></article>
+
+<script>
+  // ---------- page setup ----------
+
+  document.getElementById('open-host').attachShadow({ mode: 'open' }).innerHTML =
+    '<p style="margin:8px 0 0">This paragraph is inside an open shadow root. Selections inside one keep Chrome\'s highlight.</p>';
+  document.getElementById('open-dialog').onclick = () => document.getElementById('dlg').showModal();
+  document.getElementById('close-dialog').onclick = () => document.getElementById('dlg').close();
+  document.getElementById('on').onchange = (e) => chrome.storage.local.set({ enabled: e.target.checked });
+
+  // A long article, for Select All.
+  (() => {
+    const words = ('the highlight eases from line to line instead of jumping while every frame measures only what is on screen '
+      + 'and the rest of a long selection is filled in over the next few frames starting from the middle of the window').split(' ');
+    let seed = 7;
+    const rand = (n) => {
+      seed = (seed * 16807) % 2147483647;
+      return seed % n;
+    };
+    const parts = [];
+    for (let i = 0; i < 1500; i++) {
+      if (i % 25 === 0) parts.push(`<h2>Section ${i / 25 + 1}</h2>`);
+      const len = 40 + rand(80);
+      const w = [];
+      for (let j = 0; j < len; j++) {
+        const word = words[rand(words.length)];
+        w.push(j % 17 === 5 ? `<em>${word}</em>` : j % 23 === 9 ? `<a href="#">${word}</a>` : word);
+      }
+      parts.push(`<p>${w.join(' ')}.</p>`);
+    }
+    document.getElementById('article').innerHTML = parts.join('');
+  })();
+
+  // ---------- checks ----------
+
+  const $ = (id) => document.getElementById(id);
+  const sel = getSelection();
+  const dbg = () => window.__smoothSelectionDebug;
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const settle = async () => {
+    await wait(20); // selectionchange, scroll and mutation callbacks
+    dbg().settle();
+  };
+
+  // The text node and offset where `text` starts (or ends) inside el.
+  function at(el, text, end) {
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n; (n = w.nextNode());) {
+      const i = n.data.indexOf(text);
+      if (i >= 0) return [n, end ? i + text.length : i];
+    }
+    throw new Error(`no "${text}" in #${el.id}`);
+  }
+
+  async function select(el, from, to, backward) {
+    const a = at(el, from);
+    const b = at(el, to, true);
+    if (backward) sel.setBaseAndExtent(b[0], b[1], a[0], a[1]);
+    else sel.setBaseAndExtent(a[0], a[1], b[0], b[1]);
+    await wait(20);
+  }
+
+  async function show(el) {
+    el.scrollIntoView({ block: 'center' });
+    await wait(30);
+  }
+
+  // What Chrome would highlight for a range: the text in it (skipping text
+  // that can't be selected), images, and text in shadow trees fully inside,
+  // in viewport coordinates, cut to `clip`.
+  function expected(range, clip) {
+    const out = [];
+    const add = (x) => {
+      let { left: l, top: t, right: r, bottom: b } = x;
+      if (clip) {
+        l = Math.max(l, clip.left);
+        t = Math.max(t, clip.top);
+        r = Math.min(r, clip.right);
+        b = Math.min(b, clip.bottom);
+      }
+      if (r - l > 0.5 && b - t > 0.5) out.push({ l, t, r, b });
+    };
+    const inside = (n) => {
+      const r = document.createRange();
+      r.selectNode(n);
+      return range.compareBoundaryPoints(Range.START_TO_START, r) <= 0 && range.compareBoundaryPoints(Range.END_TO_END, r) >= 0;
+    };
+    const textRects = (n, sub) => {
+      const p = n.parentElement;
+      if (!/\S/.test(n.data) || getComputedStyle(p).userSelect === 'none') return;
+      const r = document.createRange();
+      r.selectNodeContents(n);
+      if (sub) {
+        if (n === range.startContainer) r.setStart(n, range.startOffset);
+        if (n === range.endContainer) r.setEnd(n, range.endOffset);
+      }
+      for (const x of r.getClientRects()) add(x);
+    };
+    let rootEl = range.commonAncestorContainer;
+    if (rootEl.nodeType !== 1) rootEl = rootEl.parentNode;
+    const w = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+    for (let n = w.currentNode; n; n = w.nextNode()) {
+      if (!range.intersectsNode(n)) continue;
+      if (n.nodeType === 3) {
+        textRects(n, true);
+      } else if (n.localName === 'img' && inside(n)) {
+        for (const x of n.getClientRects()) add(x);
+      } else if (closedRoots.get(n) && inside(n)) {
+        const sw = document.createTreeWalker(closedRoots.get(n), NodeFilter.SHOW_TEXT);
+        for (let t; (t = sw.nextNode());) textRects(t, false);
+      }
+    }
+    return out;
+  }
+
+  // Every expected rect on screen sits inside a bar, and every bar on screen
+  // overlaps something expected.
+  function compare(exp, bars = dbg().bars()) {
+    const onScreen = (x) => x.b > 1 && x.t < innerHeight - 1;
+    const missing = exp.filter(onScreen).filter((e) => !bars.some((b) => b.l <= e.l + 1.5 && b.r >= e.r - 1.5 && b.t <= e.t + 1.5 && b.b >= e.b - 1.5));
+    const stray = bars.filter(onScreen).filter((b) => !exp.some((e) => b.l < e.r - 0.5 && b.r > e.l + 0.5 && b.t < e.b + 0.5 && b.b > e.t - 0.5));
+    return { missing, stray };
+  }
+
+  const fmt = (r) => `${Math.round(r.l)},${Math.round(r.t)}–${Math.round(r.r)},${Math.round(r.b)}`;
+  function matches(range, clip) {
+    const exp = expected(range, clip);
+    const bars = dbg().bars();
+    const { missing, stray } = compare(exp, bars);
+    const ok = exp.length > 0 && bars.length > 0 && !missing.length && !stray.length;
+    return [ok, `${bars.length} bars for ${exp.length} rects`
+      + (missing.length ? `; not covered: ${missing.map(fmt).join(' ')}` : '')
+      + (stray.length ? `; stray: ${stray.map(fmt).join(' ')}` : '')];
+  }
+
+  function nativeOnly() {
+    const st = dbg().state();
+    const bars = dbg().bars();
+    return [!st.hide && !bars.length, `hide ${st.hide}, ${bars.length} bars`];
+  }
+
+  // How many lines a set of rects is on.
+  const lines = (rects) => new Set(rects.map((r) => Math.round((r.t + r.b) / 2 / 4))).size;
+
+  async function pointerAt(x, y, target) {
+    (target || document.elementFromPoint(x, y)).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true, clientX: x, clientY: y }));
+  }
+
+  const checks = [
+    ['plain: one bar per line, covering exactly the selected text', async () => {
+      await show($('p1'));
+      await select($('plain'), 'glides', 'fills them');
+      await settle();
+      const exp = expected(sel.getRangeAt(0));
+      const [ok, msg] = matches(sel.getRangeAt(0));
+      const bars = dbg().bars();
+      return [ok && dbg().state().hide && bars.length === lines(exp) && bars.every((b) => b.blend === 'multiply'),
+        `${msg}, ${lines(exp)} lines, hide ${dbg().state().hide}, blend ${bars[0] && bars[0].blend}`];
+    }],
+
+    ['a new selection grows from its anchor (backward: from its end)', async () => {
+      sel.removeAllRanges();
+      await settle();
+      await select($('plain'), 'This middle', 'the way', true);
+      const st = dbg().state();
+      const s = st.segs.find((x) => !x.dying);
+      if (!s || s.a !== s.b || s.a !== s.tb) return [false, `segment before any frame: ${JSON.stringify(s)}`];
+      dbg().tick(performance.now() + 30);
+      const t = dbg().state().segs.find((x) => !x.dying);
+      const end = sel.getRangeAt(0).getClientRects();
+      const last = end[end.length - 1];
+      const bars = dbg().bars();
+      const lastBar = bars.reduce((m, b) => (b.b > m.b ? b : m), bars[0]);
+      const ok = t.a < t.tb && t.a > t.ta && t.b === t.tb && lastBar && Math.abs(lastBar.r - last.right) < 2;
+      return [ok, `after one frame a=${t.a.toFixed(1)} heading ${t.ta}..${t.tb}; last bar ends ${lastBar && lastBar.r.toFixed(1)}, text ends ${last.right.toFixed(1)}`];
+    }],
+
+    ['click inside the highlight: both ends close in on the click', async () => {
+      await select($('plain'), 'This middle', 'the way');
+      await settle();
+      const r = document.createRange();
+      const [n, o] = at($('p2'), 'sits');
+      r.setStart(n, o + 2);
+      r.setEnd(n, o + 3);
+      const box = r.getBoundingClientRect();
+      const before = dbg().state().segs[0];
+      await pointerAt(box.left + 1, (box.top + box.bottom) / 2);
+      sel.removeAllRanges();
+      await wait(20);
+      const s = dbg().state().segs[0];
+      return [s && s.dying && s.ta === s.tb && s.ta > before.ta + 5 && s.ta < before.tb - 5,
+        `selection ${before.ta}..${before.tb}, now heading to ${s && s.ta}..${s && s.tb}`];
+    }],
+
+    ['click outside: the highlight rewinds to its anchor', async () => {
+      await settle();
+      await select($('plain'), 'This middle', 'the way');
+      await settle();
+      const before = dbg().state().segs.find((x) => !x.dying);
+      const h = $('plain').querySelector('b').getBoundingClientRect();
+      await pointerAt(h.right - 4, (h.top + h.bottom) / 2);
+      sel.removeAllRanges();
+      await wait(20);
+      const s = dbg().state().segs[0];
+      return [s && s.ta === before.ta && s.tb === before.ta, `selection ${before.ta}..${before.tb}, now heading to ${s && s.ta}..${s && s.tb}`];
+    }],
+
+    ['arrow keys: the highlight folds into that end', async () => {
+      await settle();
+      await select($('plain'), 'This middle', 'the way');
+      await settle();
+      const before = dbg().state().segs.find((x) => !x.dying);
+      sel.collapseToEnd(); // what → does
+      await wait(20);
+      const s1 = dbg().state().segs.find((x) => x.dying);
+      await settle();
+      await select($('plain'), 'This middle', 'the way');
+      await settle();
+      sel.collapseToStart(); // what ← does
+      await wait(20);
+      const s2 = dbg().state().segs.find((x) => x.dying);
+      return [s1 && s1.ta === before.tb && s1.tb === before.tb && s2 && s2.ta === before.ta && s2.tb === before.ta,
+        `→ heads to ${s1 && s1.ta}, ← heads to ${s2 && s2.ta}; selection was ${before.ta}..${before.tb}`];
+    }],
+
+    ['a separate new selection: old one shrinks toward it, nothing in between lights up', async () => {
+      await settle();
+      await select($('plain'), 'glides', 'reading order');
+      await settle();
+      await select($('plain'), 'select here', 'it started');
+      const st = dbg().state();
+      const old = st.segs.find((x) => x.dying);
+      const neu = st.segs.find((x) => !x.dying);
+      if (!old || !neu) return [false, JSON.stringify(st.segs)];
+      dbg().tick(performance.now() + 30);
+      const r2 = document.createRange();
+      r2.selectNodeContents($('p2'));
+      const between = [...r2.getClientRects()].map((x) => ({ l: x.left, t: x.top, r: x.right, b: x.bottom }));
+      const bars = dbg().bars();
+      const over = bars.filter((b) => between.some((e) => b.l < e.r - 1 && b.r > e.l + 1 && b.t < e.b - 3 && b.b > e.t + 3));
+      return [old.ta === old.b && old.tb === old.b && neu.a === neu.ta && neu.b === neu.a && !over.length,
+        `old heads to ${old.ta} (its end ${old.b}); new starts at ${neu.a}..${neu.b}; bars over the middle paragraph: ${over.length}`];
+    }],
+
+    ['text field selections keep Chrome\'s highlight', async () => {
+      await settle();
+      await show($('input'));
+      $('input').focus();
+      $('input').setSelectionRange(5, 20);
+      await settle();
+      const [ok1, m1] = nativeOnly();
+      $('textarea').focus();
+      $('textarea').setSelectionRange(3, 25);
+      await wait(20);
+      dbg().settle();
+      const [ok2, m2] = nativeOnly();
+      $('textarea').blur();
+      return [ok1 && ok2, `input: ${m1}; textarea: ${m2}`];
+    }],
+
+    ['a page selection across fields: Chrome paints their text, no bars over them', async () => {
+      await show($('fields'));
+      sel.setBaseAndExtent($('fields'), 0, ...at($('editable'), 'contenteditable', true));
+      await settle();
+      const bars = dbg().bars();
+      const boxes = [$('input'), $('textarea')].map((f) => f.getBoundingClientRect());
+      const over = bars.filter((b) => boxes.some((x) => b.l < x.right - 1 && b.r > x.left + 1 && b.t < x.bottom - 1 && b.b > x.top + 1));
+      const tint = getComputedStyle($('input'), '::selection').backgroundColor;
+      return [dbg().state().hide && bars.length > 0 && !over.length && !/rgba\(0, 0, 0, 0\)|transparent/.test(tint),
+        `${bars.length} bars, ${over.length} over the fields; field highlight ${tint}`];
+    }],
+
+    ['contenteditable: typing replaces the bars, never leaves stale ones', async () => {
+      await select($('editable'), 'contenteditable', 'drawn by');
+      await settle();
+      const [ok1, m1] = matches(sel.getRangeAt(0));
+      const [n] = at($('editable'), 'This div');
+      n.insertData(0, 'Some typed words push the text along. ');
+      await wait(20);
+      dbg().tick(performance.now() + 16);
+      dbg().settle();
+      const [ok2, m2] = matches(sel.getRangeAt(0));
+      return [ok1 && ok2 && dbg().state().index && !dbg().state().index.dirty, `before: ${m1}; after typing: ${m2}`];
+    }],
+
+    ['DOM change above the selection: re-measured, not stale', async () => {
+      await show($('p3'));
+      await select($('plain'), 'select here', 'it started');
+      await settle();
+      const extra = document.createElement('p');
+      extra.textContent = 'An inserted paragraph pushes everything below it down.';
+      $('plain').insertBefore(extra, $('p1'));
+      await wait(20);
+      dbg().settle();
+      const [ok, msg] = matches(sel.getRangeAt(0));
+      extra.remove();
+      await wait(20);
+      dbg().settle();
+      const [ok2, msg2] = matches(sel.getRangeAt(0));
+      return [ok && ok2, `${msg}; after removing it: ${msg2}`];
+    }],
+
+    ['page\'s own ::selection color is used', async () => {
+      await show($('custom'));
+      await select($('yellow'), 'colors its', 'color.');
+      await settle();
+      const bars = dbg().bars();
+      const [ok, msg] = matches(sel.getRangeAt(0));
+      return [ok && bars.every((b) => /255, 224, 102/.test(b.color)), `${msg}; color ${bars[0] && bars[0].color}`];
+    }],
+
+    ['a page that recolors selected text keeps Chrome\'s highlight', async () => {
+      await select($('inverted'), 'turns selected', 'can\'t do');
+      await settle();
+      return nativeOnly();
+    }],
+
+    ['code editor keeps its own selection', async () => {
+      const cm = document.querySelector('.cm-editor');
+      await show(cm);
+      await select(cm, 'selection =', 'hides');
+      await settle();
+      return nativeOnly();
+    }],
+
+    ['dark section blends with screen', async () => {
+      await show($('dark'));
+      await select($('dark'), 'Light text', 'alone');
+      await settle();
+      const bars = dbg().bars();
+      const [ok, msg] = matches(sel.getRangeAt(0));
+      return [ok && bars.every((b) => b.blend === 'screen'), `${msg}; blend ${bars[0] && bars[0].blend}`];
+    }],
+
+    ['scrolling panel: re-measured on scroll, cut at its edges', async () => {
+      const sc = $('scroller');
+      sc.scrollTop = 0;
+      await show(sc);
+      await select(sc, 'Second message', 'panel\'s edges');
+      await settle();
+      const clip = () => {
+        const r = sc.getBoundingClientRect();
+        return new DOMRect(r.left + sc.clientLeft, r.top + sc.clientTop, sc.clientWidth, sc.clientHeight);
+      };
+      const [ok1, m1] = matches(sel.getRangeAt(0), clip());
+      sc.scrollTop = 45;
+      await wait(30);
+      dbg().settle();
+      const [ok2, m2] = matches(sel.getRangeAt(0), clip());
+      const box = clip();
+      const out = dbg().bars().filter((b) => b.t < box.top - 1 || b.b > box.bottom + 1);
+      sc.scrollTop = 0;
+      return [ok1 && ok2 && !out.length, `before: ${m1}; scrolled: ${m2}; outside the panel: ${out.length}`];
+    }],
+
+    ['text in a web component\'s shadow tree is drawn when selected across', async () => {
+      await show($('around'));
+      await select($('around'), 'before a', 'text after');
+      await settle();
+      return matches(sel.getRangeAt(0));
+    }],
+
+    ['a selection inside a shadow root keeps Chrome\'s highlight', async () => {
+      const p = $('open-host').shadowRoot.querySelector('p');
+      const [n, o] = at(p, 'inside an open');
+      sel.setBaseAndExtent(n, o, n, o + 30);
+      await settle();
+      return nativeOnly();
+    }],
+
+    ['images, links and unselectable text', async () => {
+      await show($('withimg'));
+      await select($('withimg'), 'An image', 'more text');
+      await settle();
+      const [ok, msg] = matches(sel.getRangeAt(0));
+      const ns = document.querySelector('.nosel').getBoundingClientRect();
+      const over = dbg().bars().filter((b) => b.l < ns.left + ns.width / 2 && b.r > ns.left + ns.width / 2 && b.t < ns.bottom - 2 && b.b > ns.top + 2);
+      return [ok && !over.length, `${msg}; bars over the unselectable bit: ${over.length}`];
+    }],
+
+    ['right-to-left text', async () => {
+      await select($('rtl'), 'מימין', 'הנכון');
+      await settle();
+      return matches(sel.getRangeAt(0));
+    }],
+
+    ['modal dialog: bars in the top layer, above the backdrop', async () => {
+      $('dlg').showModal();
+      await wait(20);
+      await select($('dlg'), 'in a modal', 'the backdrop');
+      await settle();
+      const [ok, msg] = matches(sel.getRangeAt(0));
+      const bars = dbg().bars();
+      $('dlg').close();
+      return [ok && bars.every((b) => b.top), `${msg}; in the top layer: ${bars.filter((b) => b.top).length}/${bars.length}`];
+    }],
+
+    ['fixed box: stays with its text when the page scrolls', async () => {
+      sel.removeAllRanges();
+      await settle();
+      await select($('fixed'), 'A fixed', 'scroll the page');
+      await settle();
+      const [ok1, m1] = matches(sel.getRangeAt(0));
+      scrollBy(0, 300);
+      await wait(30);
+      dbg().settle();
+      const [ok2, m2] = matches(sel.getRangeAt(0));
+      return [ok1 && ok2, `before: ${m1}; after scrolling: ${m2}`];
+    }],
+
+    ['switched off: Chrome\'s highlight comes back', async () => {
+      await show($('p1'));
+      await select($('plain'), 'glides', 'fills them');
+      await settle();
+      chrome.storage.local.set({ enabled: false });
+      const [ok, msg] = nativeOnly();
+      const st = dbg().state();
+      chrome.storage.local.set({ enabled: true });
+      dbg().settle();
+      const [ok2, msg2] = matches(sel.getRangeAt(0));
+      return [ok && !st.segs.length && ok2, `off: ${msg}; on again: ${msg2}`];
+    }],
+
+    ['Select All on a 1500-paragraph article: screen covered on the first frame, frames stay short', async () => {
+      sel.removeAllRanges();
+      await settle();
+      const art = $('article');
+      const mid = art.children[Math.floor(art.children.length / 2)];
+      mid.scrollIntoView({ block: 'center' });
+      await wait(30);
+      const t0 = performance.now();
+      sel.selectAllChildren(document.body);
+      dbg().update(false);
+      const t1 = performance.now();
+      const times = [];
+      let first = null;
+      for (let i = 0; i < 40; i++) {
+        const t = performance.now();
+        if (i === 0) dbg().settle();
+        else dbg().tick(performance.now() + 16);
+        times.push(performance.now() - t);
+        if (i === 0) {
+          const r = document.createRange();
+          r.selectNodeContents(art);
+          first = compare(expected(r));
+        }
+      }
+      const r = document.createRange();
+      r.selectNodeContents(art);
+      const after = compare(expected(r));
+      const worst = Math.max(...times);
+      const s = dbg().state();
+      return [!first.missing.length && !after.missing.length && !after.stray.length && worst < 25,
+        `index ${s.index && s.index.size} entries built in ${(t1 - t0).toFixed(1)}ms; first frame ${times[0].toFixed(1)}ms`
+        + ` (on screen not covered: ${first.missing.length}); worst frame ${worst.toFixed(1)}ms; after: ${after.missing.length} missing, ${after.stray.length} stray`];
+    }],
+  ];
+
+  async function runChecks() {
+    const out = $('out');
+    out.textContent = '';
+    const results = [];
+    dbg().pause(true);
+    for (const [name, fn] of checks) {
+      let ok;
+      let msg;
+      try {
+        [ok, msg] = await fn();
+      } catch (err) {
+        ok = false;
+        msg = `threw ${err && err.stack || err}`;
+      }
+      results.push({ name, ok, msg });
+      out.textContent += `${ok ? 'PASS' : 'FAIL'}  ${name}\n      ${msg}\n`;
+    }
+    sel.removeAllRanges();
+    dbg().pause(false);
+    scrollTo(0, 0);
+    const failed = results.filter((r) => !r.ok).length;
+    out.textContent = `${results.length - failed}/${results.length} passed\n\n` + out.textContent;
+    window.results = results;
+    return results;
+  }
+
+  $('run').onclick = runChecks;
+  $('all').onclick = () => {
+    const t = performance.now();
+    sel.selectAllChildren(document.body);
+    dbg().update(false);
+    $('out').textContent = `update() took ${(performance.now() - t).toFixed(1)}ms`;
+  };
+  if (params.has('run')) addEventListener('load', () => setTimeout(runChecks, 100));
+</script>
+</body>
+</html>
