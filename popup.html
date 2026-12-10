@@ -6,6 +6,8 @@
 <link rel="stylesheet" href="popup.css">
 </head>
 <body>
+  <!-- ui: everything up to "/ui" is also built into the pasted-in menu by
+       dev/inject/build.mjs, so keep it free of inline scripts and handlers. -->
   <div class="ui opening">
   <!-- Paint servers shared by every switch. -->
   <svg class="defs" aria-hidden="true">
@@ -17,7 +19,7 @@
         <stop stop-color="#fff"/>
         <stop offset="1" stop-color="#C9C9C9"/>
       </linearGradient>
-      <!-- Track of the Rainbow switch: one hue cycle per switch width. popup.js
+      <!-- Track of the Rainbow switch: one hue cycle per switch width. ui.js
            shifts it with the rainbow's current hue. -->
       <linearGradient id="rainbow_fill" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="35" y2="0" spreadMethod="repeat">
         <stop offset="0" stop-color="#ff4d4d"/>
@@ -150,7 +152,9 @@
     </label>
   </footer>
   </div>
+  <!-- /ui -->
 
+  <script src="ui.js"></script>
   <script src="popup.js"></script>
   <script src="content.js"></script>
 </body>

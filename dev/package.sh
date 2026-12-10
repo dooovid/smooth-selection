@@ -14,7 +14,7 @@ rm -f "$ZIP"
 
 # Only what the extension runs: no dev/, README, LICENSE or dotfiles. -X leaves
 # out macOS extended attributes.
-zip -X -q "$ZIP" manifest.json content.js popup.html popup.css popup.js icons/16.png icons/32.png icons/48.png icons/128.png
+zip -X -q "$ZIP" manifest.json content.js popup.html popup.css ui.js popup.js icons/16.png icons/32.png icons/48.png icons/128.png
 
 # Not grep -q: it stops reading at the first match, unzip dies writing the rest
 # of the listing, and pipefail reported a fine zip as broken.

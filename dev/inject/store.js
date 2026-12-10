@@ -1,32 +1,48 @@
-// Settings for the pasted-in build. There's no extension storage here, so
-// they live in memory until the window reloads. chromeShim stands in for the
-// slice of chrome.storage that content.js uses; applyPatch sends it a change
-// the way chrome.storage.onChanged would.
+// Settings for the pasted-in build, kept in the page's localStorage since
+// there's no extension storage here. chromeShim stands in for the slice of
+// chrome.storage that content.js uses; the menu calls previewSettings for
+// every change and persistSettings for the throttled saves. inPage is how
+// content.js knows it was pasted in (see IN_PAGE there).
+const SETTINGS_KEY = 'smoothSelection.settings';
 const settingsListeners = [];
-const overrides = {};
 let knownDefaults = {};
+let saved = null; // the saved settings, read once and kept up to date here
+
+function readSaved() {
+  if (!saved) {
+    try {
+      saved = JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {};
+    } catch {
+      saved = {};
+    }
+  }
+  return saved;
+}
 
 const chromeShim = {
   storage: {
     local: {
       get(defaults, cb) {
-        knownDefaults = defaults;
-        cb({ ...defaults, ...overrides });
+        knownDefaults = { ...knownDefaults, ...defaults };
+        cb({ ...defaults, ...readSaved() });
       },
     },
     onChanged: { addListener: (fn) => settingsListeners.push(fn) },
   },
+  inPage: { replay: null },
 };
 
-function applyPatch(patch) {
+function previewSettings(patch) {
   const changes = {};
-  for (const [key, value] of Object.entries(patch || {})) {
-    if (!(key in knownDefaults)) {
-      console.warn(`Smooth Selection: no setting called "${key}". The settings are ${Object.keys(knownDefaults).join(', ')}.`);
-      continue;
-    }
-    overrides[key] = value;
-    changes[key] = { newValue: value };
-  }
+  for (const [key, value] of Object.entries(patch)) changes[key] = { newValue: value };
   for (const fn of settingsListeners) fn(changes, 'local');
+}
+
+function persistSettings(patch) {
+  Object.assign(readSaved(), patch);
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(saved));
+  } catch {
+    // Storage blocked: the change lasts until the page reloads.
+  }
 }

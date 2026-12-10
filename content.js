@@ -31,6 +31,11 @@
   const TEST = !!globalThis.__SMOOTHSELECTION_TEST__;
   // The extension's chrome.*, or a stand-in when this runs as a page script.
   const ext = typeof chrome !== 'undefined' ? chrome : undefined;
+  // The pasted-in build (dev/inject/) hands over a stand-in chrome with an
+  // inPage object. It says in the console when it leaves a selection to
+  // Chrome, so pasting it is never a silent no-op, and its menu replays the
+  // glide through inPage.replay.
+  const IN_PAGE = !!(ext && ext.inPage);
   // Milliseconds per frame spent measuring text that isn't measured yet. A
   // selection of a whole long page is measured over a few frames, starting
   // from what's on screen.
@@ -53,8 +58,15 @@
   // explicit color undoes it, which the second rule gives text fields: the
   // text inside one isn't in the page's DOM to measure, so Chrome keeps
   // drawing that part of a selection.
+  //
+  // Some pages hide Chrome's highlight themselves and paint their own boxes
+  // under the selection. PAINTED lists those boxes, which the rule hides too:
+  // Claude's desktop app paints its transcripts' selections this way (a band
+  // layer of divs inside the scrolling transcript).
+  const PAINTED = '.epitaxy-selection-band-layer';
   const HIDE_CSS = ':not(#\\#):not(#\\#)::selection{background-color:transparent!important}'
-    + ':is(input,textarea):not(#\\#):not(#\\#)::selection{background-color:Highlight!important}';
+    + ':is(input,textarea):not(#\\#):not(#\\#)::selection{background-color:Highlight!important}'
+    + `${PAINTED}{visibility:hidden!important}`;
   // Each layer is a 0x0 box at the document's top-left whose bars sit at
   // document coordinates, so the page scrolling carries them with the text.
   const HOST_CSS = [
@@ -602,10 +614,19 @@
       const rules = selectionRules();
       v = rules && !rules.some((s) => reaches(s, el))
         ? false
-        : getComputedStyle(el, '::selection').color !== getComputedStyle(el).color;
+        : !sameColor(getComputedStyle(el, '::selection').color, getComputedStyle(el).color);
       recolored.set(el, v);
     }
     return v;
+  }
+
+  // Near enough that recoloring one to the other changes nothing you'd see:
+  // white text turned pure white, as Claude's desktop app does on Windows.
+  function sameColor(x, y) {
+    if (x === y) return true;
+    const a = rgba(x);
+    const b = rgba(y);
+    return Math.max(...[0, 1, 2].map((i) => Math.abs(a[i] - b[i]))) < 40 && Math.abs(a[3] - b[3]) < 0.25;
   }
 
   // ---------- where Chrome keeps the highlight ----------
@@ -629,10 +650,27 @@
 
   // Whether a selection around this element is Chrome's to draw.
   function nativeAt(node) {
+    return !!nativeReason(node);
+  }
+
+  // Why it is, in words for the console (see tell()), or '' when it isn't.
+  function nativeReason(node) {
     const el = elementOf(node);
-    if (!el) return false;
-    if (el.getRootNode() !== document) return true; // shadow DOM
-    return CONTROLS.has(el.localName) || !!el.closest(EDITORS) || recolors(el);
+    if (!el) return '';
+    if (el.getRootNode() !== document) return 'the text is inside a shadow root';
+    if (CONTROLS.has(el.localName)) return 'it is in a text field';
+    if (el.closest(EDITORS)) return 'it is in a code editor that draws its own selection';
+    if (recolors(el)) return 'the page changes the color of selected text there, which an overlay can\'t do';
+    return '';
+  }
+
+  // Says once per reason, in the pasted build only, that a selection was
+  // left to Chrome. The extension stays quiet: its console is every site's.
+  const told = new Set();
+  function tell(why) {
+    if (!IN_PAGE || told.has(why)) return;
+    told.add(why);
+    console.info(`Smooth Selection: Chrome draws this selection because ${why}.`);
   }
 
   // ---------- the hiding rule ----------
@@ -718,7 +756,14 @@
   }
 
   function isOurs(node) {
-    return node === hideStyle || node.localName === 'smooth-selection-layer';
+    return node === hideStyle || node.localName === 'smooth-selection-layer' || node.localName === 'smooth-selection-menu';
+  }
+
+  // Inside a page's own painted selection (PAINTED), which redraws as the
+  // selection changes and moves no text.
+  function inPainted(node) {
+    const el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+    return !!el && !!el.closest(PAINTED);
   }
 
   function paint(groups) {
@@ -1297,6 +1342,7 @@
     const sel = getSelection();
     if (textControl()) {
       // The selection is in a text field, where Chrome draws it.
+      tell('it is in a text field');
       collapse(null);
       setHide(false);
       return;
@@ -1311,7 +1357,9 @@
       return;
     }
     const range = sel.getRangeAt(0);
-    if (nativeAt(sel.anchorNode) || nativeAt(sel.focusNode) || nativeAt(range.commonAncestorContainer)) {
+    const why = nativeReason(sel.anchorNode) || nativeReason(sel.focusNode) || nativeReason(range.commonAncestorContainer);
+    if (why) {
+      tell(why);
       collapse(null);
       setHide(false);
       return;
@@ -1397,11 +1445,12 @@
           // A class or style change on the selected text or around it. Pages
           // that animate other elements this way would otherwise redraw every
           // frame; changes elsewhere that move the text are caught by probe().
+          if (inPainted(r.target)) continue;
           if (r.type === 'attributes') {
             if (!moved && index.span.intersectsNode(r.target)) moved = true;
             continue;
           }
-          if (r.type === 'childList' && [...r.addedNodes, ...r.removedNodes].every(isOurs)) continue;
+          if (r.type === 'childList' && [...r.addedNodes, ...r.removedNodes].every((n) => isOurs(n) || inPainted(n))) continue;
           moved = true;
           if (!index.dirty && index.touchedBy(r)) index.dirty = true;
         }
@@ -1512,6 +1561,8 @@
   addEventListener('animationend', () => segs.length && invalidate(), true);
   if (document.fonts) document.fonts.addEventListener('loadingdone', () => segs.length && invalidate());
   loadSettings();
+  if (GOOGLE_EDITOR) tell('Google Docs draws its documents and selections on a canvas');
+  if (IN_PAGE) ext.inPage.replay = replay;
 
   // In the extension's popup, popup.js sends changes straight here so the
   // try-it text follows each control without waiting on storage. Only
