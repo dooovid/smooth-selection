@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Smooth Selection – Smooth Highlight & Custom Text Highlight Color",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "A smooth highlight for every website: selected text glides into place instead of jumping. Change its color, rounding and speed.",
   "permissions": ["storage", "activeTab"],
   "action": {
