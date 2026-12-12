@@ -40,8 +40,30 @@ first sentence to show the change on.
 
 ## Install
 
-From the Chrome Web Store (link to come once it's listed), or from source:
-`chrome://extensions` → Developer mode → Load unpacked → pick this folder.
+From the Chrome Web Store (link to come once it's listed). It updates
+itself from there.
+
+### Without the Web Store
+
+Every version is on the [Releases](https://github.com/dooovid/smooth-selection/releases)
+page as a zip.
+
+1. Download `smooth-selection-<version>.zip` from the
+   [latest release](https://github.com/dooovid/smooth-selection/releases/latest)
+   and unzip it. Keep the folder somewhere it can stay: Chrome loads the
+   extension from it each time it starts.
+2. Open `chrome://extensions` (`edge://extensions` in Edge,
+   `brave://extensions` in Brave) and turn on **Developer mode**, top right.
+3. Click **Load unpacked** and pick the unzipped folder.
+
+It won't update itself this way. For a new version, unzip it, move its files
+into the same folder, replacing the old ones, and press the reload arrow on
+the extension's card. Your settings stay. Loading it from a different
+folder makes Chrome treat it as a new extension, without them.
+
+### From source
+
+Clone this repo, then do steps 2 and 3 above with the repo's folder.
 
 After changing `content.js` (or pulling a change), press the reload arrow on
 the extension's card, then reload the page. Reloading only the page keeps
