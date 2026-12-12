@@ -641,7 +641,7 @@ And a fourth.</textarea>
       dbg().tick(performance.now());
       const s = dbg().state().segs.find((x) => !x.dying && x.field === 'input');
       const colors = dbg().bars().map((b) => b.color);
-      chrome.storage.local.set({ colorMode: 'auto', color: 'rgba(124, 92, 255, 0.4)', duration: 150 });
+      chrome.storage.local.set({ colorMode: 'auto', color: 'rgba(124, 92, 255, 0.4)', duration: 80 });
       el.blur();
       return [s && s.a === 2 && s.b === 12 && colors.length === 1 && colors[0] === 'rgba(0, 128, 0, 0.5)', `after one frame ${s && s.a}–${s && s.b}; color ${colors[0]}`];
     }],
@@ -841,7 +841,7 @@ And a fourth.</textarea>
       dbg().tick(performance.now());
       const s = dbg().state().segs.find((x) => !x.dying);
       const [ok, msg] = matches(sel.getRangeAt(0));
-      chrome.storage.local.set({ duration: 150 });
+      chrome.storage.local.set({ duration: 80 });
       return [ok && s.a === s.ta && s.b === s.tb, `after one frame: ${msg}`];
     }],
 
@@ -866,7 +866,7 @@ And a fourth.</textarea>
         }
         out[easing] = { at16: p[0], at80: p[4], at160: p[9], max: Math.max(...p), end: p[p.length - 1] };
       }
-      chrome.storage.local.set({ easing: 'ease-out' });
+      chrome.storage.local.set({ easing: 'ease-out', duration: 80 });
       const r = (x) => x.toFixed(2);
       const { 'ease-out': eo, 'ease-in-out': eio, spring: sp, linear: li } = out;
       const ok = [eo, eio, sp, li].every((x) => x.end === 1 && x.at160 > 0.85)
@@ -882,11 +882,11 @@ And a fourth.</textarea>
       await select($('plain'), 'glides', 'fills them');
       await settle();
       const radii = [];
-      for (const radius of [9, 0, 4]) {
+      for (const radius of [9, 4, 0]) {
         chrome.storage.local.set({ radius });
         radii.push([...new Set(dbg().bars().map((b) => b.radius))].join());
       }
-      return [radii.join(' ') === '9px 0px 4px', `9 → ${radii[0]}, 0 → ${radii[1]}, 4 → ${radii[2]}`];
+      return [radii.join(' ') === '9px 4px 0px', `9 → ${radii[0]}, 4 → ${radii[1]}, 0 → ${radii[2]}`];
     }],
 
     ['custom color goes everywhere; Match page brings back the page\'s own', async () => {

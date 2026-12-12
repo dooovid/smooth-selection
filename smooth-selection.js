@@ -100,9 +100,9 @@
       const DEFAULTS = {
         enabled: true,
         disabledSites: [],
-        duration: 150, // ms the ends take to arrive; 0 jumps
+        duration: 80, // ms the ends take to arrive; 0 jumps
         easing: 'ease-out', // see glide()
-        radius: 4, // px, the bars' corners
+        radius: 0, // px, the bars' corners
         colorMode: 'auto', // 'auto' uses the page's own selection color, else Chrome's
         color: 'rgba(124, 92, 255, 0.4)', // any CSS color; see-through suits light and dark pages alike
         rainbow: false, // turn the hue of `color` with the clock, see rainbowColor(); paused under 'auto'
@@ -2100,9 +2100,9 @@
     const DEFAULTS = {
       enabled: true,
       disabledSites: [],
-      duration: 150,
+      duration: 80,
       easing: 'ease-out',
-      radius: 4,
+      radius: 0,
       colorMode: 'auto',
       color: 'rgba(124, 92, 255, 0.4)',
       rainbow: false,

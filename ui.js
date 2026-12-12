@@ -19,9 +19,9 @@ function mountSmoothSelectionUI(scope, env) {
   const DEFAULTS = {
     enabled: true,
     disabledSites: [],
-    duration: 150,
+    duration: 80,
     easing: 'ease-out',
-    radius: 4,
+    radius: 0,
     colorMode: 'auto',
     color: 'rgba(124, 92, 255, 0.4)',
     rainbow: false,
