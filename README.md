@@ -203,6 +203,12 @@ From this folder, `python3 -m http.server 8793`, then:
   `popup.css` and `dev/inject/`. Re-run it after changing any of them, and
   commit both. `ui.js` is the settings UI both the popup and that menu
   mount.
+- Changing a default in `DEFAULTS` (`content.js` and `ui.js`) would move
+  existing users who never touched that setting onto the new value, since
+  only changed settings are saved. To keep them on the old one, add an entry
+  to `DEFAULT_CHANGES` in `background.js` with the version that changes it
+  (and bump `manifest.json` to it), and to `OLD_DEFAULTS` in
+  `dev/inject/store.js` for the Electron script (bumping `DEFAULTS_VERSION`).
 
 ## Known gaps
 
